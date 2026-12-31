@@ -1,0 +1,19 @@
+[package]
+name = "file2qr-tauri"
+version = "0.5.0"
+edition = "2024"
+
+[[bin]]
+name = "File2QR-tauri"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+file2qr = { path = "..", default-features = false }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+base64 = "0.23"
+image = "0.25"

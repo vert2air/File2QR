@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>File2QR</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav>
+    <button id="tab-encode" class="active">QRコード生成</button>
+    <button id="tab-decode">データ復元</button>
+  </nav>
+
+  <section id="encode">
+    <div class="row">
+      入力モード:
+      <label><input type="radio" name="mode" value="file" checked> ファイル</label>
+      <label><input type="radio" name="mode" value="text"> テキスト直接入力</label>
+    </div>
+    <hr>
+    <div id="file-input" class="row">
+      <input id="path" type="text" placeholder="絶対パス、相対パス、またはドラッグ&ドロップ">
+      <button id="pick">📂 ファイル選択...</button>
+    </div>
+    <div id="text-input" hidden>
+      <textarea id="text" placeholder="ここにテキストを入力してください"></textarea>
+    </div>
+    <hr>
+    <p><label><input id="compress" type="checkbox"> xz圧縮を有効にする</label></p>
+    <p><label>エラー訂正レベル: <select id="level"></select></label></p>
+    <hr>
+    <button id="generate">🔲 QRコードを生成</button>
+    <p id="encode-error" class="error"></p>
+  </section>
+
+  <section id="decode" hidden>
+    <div>📄 入力ファイル (複数指定可):</div>
+    <div class="row">
+      <input id="add-path" type="text" placeholder="ファイルパス（追加ボタンで追加）">
+      <button id="add">追加</button>
+      <button id="pick-many">📂 選択...</button>
+    </div>
+    <ul id="files"></ul>
+    <hr>
+    <div>🔍 解析結果:</div>
+    <div id="entries"></div>
+    <hr>
+    <div>📁 出力先:</div>
+    <div><label><input type="radio" name="out" value="same_as_input" checked> 入力ファイルと同じディレクトリ</label></div>
+    <div><label><input type="radio" name="out" value="downloads"> Downloadsディレクトリ</label></div>
+    <div><label><input type="radio" name="out" value="current_dir"> カレントディレクトリ</label></div>
+    <div><label><input type="radio" name="out" value="custom"> 指定ディレクトリ</label></div>
+    <div id="custom-row" class="row" hidden>
+      <input id="custom" type="text" placeholder="出力ディレクトリのパス">
+      <button id="pick-folder">📂 フォルダ選択...</button>
+    </div>
+    <hr>
+    <button id="run" disabled>💾 選択したデータを復元</button>
+    <div class="row">
+      <p id="status" class="ok"></p>
+      <button id="open" hidden>📂 出力フォルダを開く</button>
+    </div>
+    <p id="decode-error" class="error"></p>
+    <div id="texts"></div>
+  </section>
+
+  <script src="main.js"></script>
+</body>
+</html>

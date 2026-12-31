@@ -74,6 +74,7 @@ pub fn generate_qr_image(
 
 /// iced で表示するための Handle に変換
 /// GrayImage → RGBA バイト列 → iced::widget::image::Handle
+#[cfg(feature = "iced-ui")]
 pub fn to_iced_handle(img: &GrayImage) -> iced::widget::image::Handle {
     let (w, h) = img.dimensions();
     // iced は RGBA (4バイト/ピクセル) を期待する

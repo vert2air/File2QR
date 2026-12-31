@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [ main, develop ]
+    branches: [ main, develop, feat/tauri ]
   pull_request:
     branches: [ main, develop ]
 
@@ -62,6 +62,23 @@ jobs:
     
     - name: Run tests
       run: cargo test --verbose
+
+  tauri:
+    name: Tauri (Windows)
+    runs-on: windows-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@stable
+
+    - name: Run clippy
+      run: cargo clippy -p file2qr-tauri --all-targets -- -D warnings
+
+    - name: Run tests
+      run: cargo test -p file2qr-tauri
 
   build-release:
     name: Build Release

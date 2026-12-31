@@ -40,6 +40,17 @@ cargo build --release
 cargo run --release
 ```
 
+## Tauri 版 (開発中)
+
+```bash
+cargo run -p file2qr-tauri --release
+```
+
+- 画面は `ui/` (HTML/CSS/JavaScript、Node.js 不要)、Rust 側は `src-tauri/`
+- Windows では MSVC ツールチェーンと WebView2 が必要
+- Linux では `libwebkit2gtk-4.1-dev` などが必要
+- `cargo run` は従来どおり iced 版を起動
+
 ## 環境変数
 
 ```bash

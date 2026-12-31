@@ -1,0 +1,11 @@
+{
+  "identifier": "default",
+  "description": "メイン画面と QR 表示画面の権限",
+  "windows": ["main", "qr"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-close",
+    "core:window:allow-is-fullscreen",
+    "core:window:allow-set-fullscreen"
+  ]
+}

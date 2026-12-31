@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Tauri 版の GUI (`src-tauri/`, `ui/`)。QRコードは別ウィンドウに表示
+
+### Security
+- Tauri 版では、復元するファイル名にパス区切りなどが含まれる場合は書き込まない
+
 ## [0.4.1] - 2026-12-31
 
 ### Changed

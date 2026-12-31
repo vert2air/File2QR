@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>File2QR - QRコード表示</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="qr">
+  <div class="row">
+    <button id="close">✕ 閉じる</button>
+    <span id="title"></span>
+  </div>
+  <hr>
+  <div class="row">
+    <button id="prev">◀ 前</button>
+    <button id="next">次 ▶</button>
+    <span>| 縦:</span><button data-key="rows" data-step="-1">-</button><span id="rows"></span><button data-key="rows" data-step="1">+</button>
+    <span>| 横:</span><button data-key="cols" data-step="-1">-</button><span id="cols"></span><button data-key="cols" data-step="1">+</button>
+    <span>| 拡大率:</span><button data-key="scale" data-step="-1">-</button><span id="scale"></span><button data-key="scale" data-step="1">+</button>
+    <button id="full">全画面 (F11)</button>
+  </div>
+  <p id="error" class="error"></p>
+  <div id="grid"></div>
+  <script src="qr.js"></script>
+</body>
+</html>
