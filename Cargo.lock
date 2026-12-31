@@ -1012,7 +1012,7 @@ dependencies = [
 
 [[package]]
 name = "file2qr"
-version = "0.2.0"
+version = "0.4.1"
 dependencies = [
  "base64",
  "env_logger",

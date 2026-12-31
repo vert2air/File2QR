@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-31
+
+### Changed
+- 依存関係の更新
+  - base64: 0.22.1 → 0.23.1
+  - sha2: 0.10.9 → 0.11.0
+  - rfd: 0.15.4 → 0.17.2
+  - log: 0.4.29 → 0.4.33
+  - env_logger: 0.11.9 → 0.11.11
+- GitHub Actions の更新（checkout v7、cache v6）
+
 ## [0.4.0] - 2026-03-29
 
 ### Changed
@@ -124,7 +135,8 @@ Initial release.
 - CI/CD（GitHub Actions）
 - 包括的なテストスイート（48テスト）
 
-[Unreleased]: https://github.com/vert2air/File2QR/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/vert2air/File2QR/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/vert2air/File2QR/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/vert2air/File2QR/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/vert2air/File2QR/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/vert2air/File2QR/compare/v0.1.0...v0.2.0
