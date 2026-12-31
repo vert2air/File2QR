@@ -101,7 +101,7 @@ pub fn encode(input: EncodeInput) -> Result<EncodeResult, String> {
     let qr_num = hash_data.len().div_ceil(qr_cap);
 
     // 8. qr_data 作成（実際のqr_numで）
-    let qr_data_full = format!("{:0>3}:{}", qr_num, &hash_data);
+    let qr_data_full = format!("{:0>3}:{}", qr_num, hash_data);
 
     // 9. フラグメント生成（1オリジン）
     let fragments: Vec<String> = (0..qr_num)
