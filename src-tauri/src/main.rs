@@ -3,8 +3,9 @@
 mod logic;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use file2qr::encode::{EcLevel, fragment::generate_qr_image};
-use logic::{Analysis, DecodeOutcome, OutputDir};
+use file2qr_core::encode::{EcLevel, fragment::generate_qr_image};
+use file2qr_core::service::{self, OutputDir};
+use logic::{Analysis, DecodeOutcome};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -56,7 +57,7 @@ async fn generate(
     ec_level: String,
 ) -> Result<(), String> {
     let ec_level = logic::parse_level(&ec_level)?;
-    let fragments = logic::make_fragments(
+    let fragments = service::make_fragments(
         file_path.as_deref(),
         text.as_deref(),
         compress,
@@ -156,7 +157,8 @@ fn output_path(
     output: &OutputDir,
     files: &[String],
 ) -> Result<PathBuf, String> {
-    output.resolve(files, app.path().download_dir().ok())
+    let dir = output.resolve(files, app.path().download_dir().ok())?;
+    Ok(if dir.as_os_str().is_empty() { PathBuf::from(".") } else { dir })
 }
 
 #[tauri::command]

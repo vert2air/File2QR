@@ -1,4 +1,5 @@
-use crate::encode::{self, EcLevel, EncodeInput};
+use crate::encode::EcLevel;
+use crate::service;
 use crate::ui::qr_window::{QrWindow, QrWindowMessage};
 use iced::widget::{
     button, checkbox, column, combo_box, container, horizontal_rule, row,
@@ -199,52 +200,20 @@ impl EncodePanel {
     fn generate(&mut self) {
         self.error_msg = None;
 
-        let (data, filename) = match self.input_mode {
-            InputMode::File => {
-                if self.file_path.trim().is_empty() {
-                    self.error_msg =
-                        Some("ファイルパスを指定してください".to_string());
-                    return;
-                }
-                match std::fs::read(&self.file_path) {
-                    Ok(bytes) => {
-                        let fname = std::path::Path::new(&self.file_path)
-                            .file_name()
-                            .map(|n| n.to_string_lossy().to_string())
-                            .unwrap_or_else(|| "unknown".to_string());
-                        (bytes, fname)
-                    }
-                    Err(e) => {
-                        self.error_msg =
-                            Some(format!("ファイル読み込みエラー: {}", e));
-                        return;
-                    }
-                }
-            }
-            InputMode::DirectText => {
-                if self.direct_text.trim().is_empty() {
-                    self.error_msg =
-                        Some("テキストを入力してください".to_string());
-                    return;
-                }
-                (
-                    self.direct_text.as_bytes().to_vec(),
-                    "(direct_text)".to_string(),
-                )
-            }
+        let (file_path, text) = match self.input_mode {
+            InputMode::File => (Some(self.file_path.as_str()), None),
+            InputMode::DirectText => (None, Some(self.direct_text.as_str())),
         };
-
-        let result = encode::encode(EncodeInput {
-            data,
-            filename,
-            compress: self.compress,
-            ec_level: self.ec_level,
-        });
+        let result = service::make_fragments(
+            file_path,
+            text,
+            self.compress,
+            self.ec_level,
+        );
 
         match result {
-            Ok(res) => {
-                self.qr_window =
-                    Some(QrWindow::new(res.fragments, self.ec_level));
+            Ok(fragments) => {
+                self.qr_window = Some(QrWindow::new(fragments, self.ec_level));
             }
             Err(e) => {
                 self.error_msg = Some(e);
@@ -266,12 +235,6 @@ fn mode_radio<'a>(
     )
     .size(16)
     .into()
-}
-
-impl std::fmt::Display for EcLevel {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} (最大 {} byte / QR)", self.label(), self.max_bytes())
-    }
 }
 
 #[cfg(test)]

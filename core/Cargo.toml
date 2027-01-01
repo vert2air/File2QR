@@ -1,0 +1,14 @@
+[package]
+name = "file2qr-core"
+version = "0.4.1"
+edition = "2024"
+
+[dependencies]
+qrcodegen = "1.8"
+image = "0.25"
+base64 = "0.23"
+xz2 = "0.1"
+sha2 = "0.11"
+hex = "0.4"
+percent-encoding = "2.3"
+serde = { version = "1", features = ["derive"] }

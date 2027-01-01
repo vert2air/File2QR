@@ -10,8 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Tauri 版の GUI (`src-tauri/`, `ui/`)。QRコードは別ウィンドウに表示
 
+### Changed
+- ソースを `core/`、`iced/`、`src-tauri/` の3クレートに分割
+
 ### Security
-- Tauri 版では、復元するファイル名にパス区切りなどが含まれる場合は書き込まない
+- 復元するファイル名にパス区切りなどが含まれる場合は書き込まない (iced 版、Tauri 版)
+
+### Fixed
+- iced 版: `HOME` が未設定の Windows でも Downloads ディレクトリに出力する
 
 ## [0.4.1] - 2026-12-31
 

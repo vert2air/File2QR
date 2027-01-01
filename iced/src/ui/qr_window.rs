@@ -1,5 +1,5 @@
 use crate::encode::EcLevel;
-use crate::encode::fragment::{generate_qr_image, to_iced_handle};
+use crate::encode::fragment::generate_qr_image;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{
     button, column, container, horizontal_rule, image as img_widget, row,
@@ -18,6 +18,14 @@ pub enum QrWindowMessage {
     ColsDec,
     ScaleInc,
     ScaleDec,
+}
+
+/// GrayImage → RGBA バイト列 → iced の Handle
+fn to_iced_handle(img: &image::GrayImage) -> iced::widget::image::Handle {
+    let (w, h) = img.dimensions();
+    let rgba: Vec<u8> =
+        img.pixels().flat_map(|p| [p[0], p[0], p[0], 255u8]).collect();
+    iced::widget::image::Handle::from_rgba(w, h, rgba)
 }
 
 struct QrData {

@@ -1,0 +1,20 @@
+[package]
+name = "file2qr"
+version = "0.4.1"
+edition = "2024"
+
+[[bin]]
+name = "File2QR"
+path = "src/main.rs"
+
+[dependencies]
+file2qr-core = { path = "../core" }
+iced = { version = "0.13", default-features = false, features = [
+    "tiny-skia",
+    "image",
+    "tokio",
+] }
+image = "0.25"
+rfd = "0.17"
+log = "0.4"
+env_logger = "0.11"

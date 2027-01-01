@@ -48,6 +48,12 @@ impl EcLevel {
     }
 }
 
+impl std::fmt::Display for EcLevel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} (最大 {} byte / QR)", self.label(), self.max_bytes())
+    }
+}
+
 /// エンコード入力
 pub struct EncodeInput {
     pub data: Vec<u8>,

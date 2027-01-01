@@ -4,19 +4,19 @@
 
 ### 1. ユニットテスト
 
-**encode モジュール** (`src/encode/tests.rs`)
+**encode モジュール** (`core/src/encode/tests.rs`)
 - エンコードロジックの検証
 - フラグメント分割
 - Base64エンコーディング
 - 圧縮処理
 
-**decode モジュール** (`src/decode/tests.rs`)
+**decode モジュール** (`core/src/decode/tests.rs`)
 - デコードロジックの検証
 - フラグメント解析
 - Base64デコーディング
 - 解凍処理
 
-**UI状態管理** (`src/ui/*_tests.rs`)
+**UI状態管理** (`iced/src/ui/*_tests.rs`)
 - EncodePanelの状態管理
 - DecodePanelの状態管理
 - QrWindowのページネーション
@@ -24,7 +24,7 @@
 
 ### 2. 統合テスト
 
-**ラウンドトリップテスト** (`tests/integration_tests.rs`)
+**ラウンドトリップテスト** (`iced/tests/integration_tests.rs`)
 - encode → decode の完全な往復
 - 全エラー訂正レベルでの動作確認
 - 大容量ファイルの処理

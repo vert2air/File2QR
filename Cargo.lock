@@ -1597,15 +1597,24 @@ dependencies = [
 name = "file2qr"
 version = "0.4.1"
 dependencies = [
- "base64 0.23.1",
  "env_logger",
- "hex",
+ "file2qr-core",
  "iced",
  "image 0.25.10",
  "log",
+ "rfd",
+]
+
+[[package]]
+name = "file2qr-core"
+version = "0.4.1"
+dependencies = [
+ "base64 0.23.1",
+ "hex",
+ "image 0.25.10",
  "percent-encoding",
  "qrcodegen",
- "rfd",
+ "serde",
  "sha2 0.11.0",
  "xz2",
 ]
@@ -1615,7 +1624,7 @@ name = "file2qr-tauri"
 version = "0.5.0"
 dependencies = [
  "base64 0.23.1",
- "file2qr",
+ "file2qr-core",
  "image 0.25.10",
  "serde",
  "tauri",

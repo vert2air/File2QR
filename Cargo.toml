@@ -1,42 +1,8 @@
-[package]
-name = "file2qr"
-version = "0.4.1"
-edition = "2024"
-
 [workspace]
-members = ["src-tauri"]
-
-[features]
-default = ["iced-ui"]
-# iced 版の GUI。Tauri 版はコア (encode/decode) だけを使うので無効にする
-iced-ui = ["dep:iced", "dep:rfd"]
-
-[[bin]]
-name = "File2QR"
-path = "src/main.rs"
-required-features = ["iced-ui"]
-
-[[test]]
-name = "integration_tests"
-required-features = ["iced-ui"]
-
-[dependencies]
-iced = { version = "0.13", optional = true, default-features = false, features = [
-    "tiny-skia",
-    "image",
-    "tokio",
-] }
-
-qrcodegen = "1.8"
-image = "0.25"
-base64 = "0.23"
-xz2 = "0.1"
-sha2 = "0.11"
-hex = "0.4"
-percent-encoding = "2.3"
-rfd = { version = "0.17", optional = true }
-log = "0.4"
-env_logger = "0.11"
+resolver = "3"
+members = ["core", "iced", "src-tauri"]
+# `cargo build` / `test` / `run` は従来どおり iced 版を対象にする
+default-members = ["core", "iced"]
 
 [profile.release]
 opt-level = 3

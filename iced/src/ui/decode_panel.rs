@@ -1,4 +1,5 @@
-use crate::decode::{self, HashEntry};
+use crate::decode::HashEntry;
+use crate::service::{self, Restored};
 use iced::widget::{
     button, column, container, horizontal_rule, row, scrollable, text,
     text_editor, text_input,
@@ -7,25 +8,7 @@ use iced::{Element, Length};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-/// 出力先ディレクトリの選択肢
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum OutputDir {
-    SameAsInput,
-    Downloads,
-    CurrentDir,
-    Custom(String),
-}
-
-impl OutputDir {
-    pub fn label(&self) -> &str {
-        match self {
-            OutputDir::SameAsInput => "入力ファイルと同じディレクトリ",
-            OutputDir::Downloads => "Downloadsディレクトリ",
-            OutputDir::CurrentDir => "カレントディレクトリ",
-            OutputDir::Custom(_) => "指定ディレクトリ",
-        }
-    }
-}
+pub use crate::service::OutputDir;
 
 /// DecodePanel が発行するメッセージ
 #[derive(Debug, Clone)]
@@ -389,26 +372,9 @@ impl DecodePanel {
     }
 
     fn reparse_all(&mut self) {
-        self.entries.clear();
-        self.error_msg = None;
-
-        let mut all_lines: Vec<String> = Vec::new();
-        for path in &self.input_files {
-            match std::fs::read_to_string(path) {
-                Ok(content) => {
-                    all_lines.extend(content.lines().map(|l| l.to_string()));
-                }
-                Err(e) => {
-                    self.error_msg = Some(format!(
-                        "ファイル読み込みエラー ({}): {}",
-                        path, e
-                    ));
-                }
-            }
-        }
-
-        let refs: Vec<&str> = all_lines.iter().map(|s| s.as_str()).collect();
-        self.entries = decode::parse_lines(&refs);
+        let (entries, errors) = service::load_entries(&self.input_files);
+        self.entries = entries;
+        self.error_msg = errors.into_iter().last();
     }
 
     fn decode_selected(&mut self) {
@@ -428,42 +394,16 @@ impl DecodePanel {
                 continue;
             };
 
-            match decode::reconstruct(entry) {
-                Ok(data) => {
-                    let filename = entry
-                        .filename
-                        .clone()
-                        .unwrap_or_else(|| "output".to_string());
-
-                    if filename == "(direct_text)" {
-                        match String::from_utf8(data) {
-                            Ok(t) => {
-                                self.decoded_content =
-                                    text_editor::Content::with_text(&t);
-                                self.decoded_text = Some(t);
-                            }
-                            Err(e) => {
-                                self.error_msg =
-                                    Some(format!("UTF-8変換エラー: {}", e));
-                            }
-                        }
-                    } else {
-                        let out_path = self.resolve_output_path(&filename);
-                        if let Err(e) = std::fs::write(&out_path, &data) {
-                            self.error_msg = Some(format!(
-                                "ファイル書き込みエラー ({}): {}",
-                                out_path.display(),
-                                e
-                            ));
-                        } else {
-                            success_count += 1;
-                        }
-                    }
+            let result = self
+                .resolve_output_dir()
+                .and_then(|dir| service::restore(entry, &dir));
+            match result {
+                Ok(Restored::File(_)) => success_count += 1,
+                Ok(Restored::Text(t)) => {
+                    self.decoded_content = text_editor::Content::with_text(&t);
+                    self.decoded_text = Some(t);
                 }
-                Err(e) => {
-                    self.error_msg =
-                        Some(format!("復元エラー ({}): {}", hash, e));
-                }
+                Err(e) => self.error_msg = Some(e),
             }
         }
 
@@ -479,49 +419,25 @@ impl DecodePanel {
         }
     }
 
+    fn resolve_output_dir(&self) -> Result<PathBuf, String> {
+        let downloads = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(|home| PathBuf::from(home).join("Downloads"));
+        self.output_dir.resolve(&self.input_files, downloads)
+    }
+
+    #[cfg(test)]
     fn resolve_output_path(&self, filename: &str) -> PathBuf {
-        match &self.output_dir {
-            OutputDir::SameAsInput => {
-                if let Some(first) = self.input_files.first()
-                    && let Some(parent) = std::path::Path::new(first).parent()
-                {
-                    return parent.join(filename);
-                }
-                PathBuf::from(filename)
-            }
-            OutputDir::Downloads => {
-                let home =
-                    std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
-                PathBuf::from(home).join("Downloads").join(filename)
-            }
-            OutputDir::CurrentDir => PathBuf::from(filename),
-            OutputDir::Custom(dir) => PathBuf::from(dir).join(filename),
-        }
+        self.resolve_output_dir().unwrap_or_default().join(filename)
     }
 
     fn open_output_folder(&self) {
-        let folder_path = match &self.output_dir {
-            OutputDir::SameAsInput => {
-                if let Some(first) = self.input_files.first() {
-                    std::path::Path::new(first)
-                        .parent()
-                        .map(|p| p.to_path_buf())
-                        .unwrap_or_else(|| PathBuf::from("."))
-                } else {
-                    PathBuf::from(".")
-                }
-            }
-            OutputDir::Downloads => {
-                let home = std::env::var("HOME")
-                    .or_else(|_| std::env::var("USERPROFILE"))
-                    .unwrap_or_else(|_| ".".to_string());
-                PathBuf::from(home).join("Downloads")
-            }
-            OutputDir::CurrentDir => {
-                std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
-            }
-            OutputDir::Custom(dir) => PathBuf::from(dir),
+        let Ok(mut folder_path) = self.resolve_output_dir() else {
+            return;
         };
+        if folder_path.as_os_str().is_empty() {
+            folder_path = PathBuf::from(".");
+        }
 
         #[cfg(target_os = "windows")]
         {
