@@ -1,5 +1,6 @@
 //! GUI に依存しないファイル入出力。iced 版と Tauri 版で共有する。
 
+pub use crate::decode::safe_file_name;
 use crate::decode::{self, HashEntry};
 use crate::encode::{self, EcLevel, EncodeInput};
 use serde::Deserialize;
@@ -98,18 +99,6 @@ impl OutputDir {
     }
 }
 
-/// QR データ中のファイル名は外部入力なので、出力先の外に書けないようにする
-pub fn safe_file_name(name: &str) -> Result<&str, String> {
-    let bad = matches!(name, "" | "." | "..")
-        || name.contains(['/', '\\', '\0'])
-        || (cfg!(windows) && name.contains(':'));
-    if bad {
-        Err(format!("安全でないファイル名です: {}", name))
-    } else {
-        Ok(name)
-    }
-}
-
 /// 復元結果
 #[derive(Debug)]
 pub enum Restored {
@@ -175,14 +164,6 @@ mod tests {
             Restored::Text(t) => assert_eq!(t, "こんにちは"),
             other => panic!("{other:?}"),
         }
-    }
-
-    #[test]
-    fn rejects_path_traversal() {
-        for name in ["", "..", "../a", "/etc/passwd", "a\\b"] {
-            assert!(safe_file_name(name).is_err(), "{name}");
-        }
-        assert!(safe_file_name("報告書 v2.txt").is_ok());
     }
 
     #[test]

@@ -1595,7 +1595,7 @@ dependencies = [
 
 [[package]]
 name = "file2qr"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "env_logger",
  "file2qr-core",
@@ -1607,7 +1607,7 @@ dependencies = [
 
 [[package]]
 name = "file2qr-core"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "base64 0.23.1",
  "hex",

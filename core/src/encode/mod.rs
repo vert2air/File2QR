@@ -54,6 +54,9 @@ impl std::fmt::Display for EcLevel {
     }
 }
 
+/// フラグメント番号は3桁なので、これを超えると復元できない
+pub const MAX_FRAGMENTS: usize = 999;
+
 /// エンコード入力
 pub struct EncodeInput {
     pub data: Vec<u8>,
@@ -104,7 +107,14 @@ pub fn encode(input: EncodeInput) -> Result<EncodeResult, String> {
     // 各フラグメントは "hash:NNN:chunk" の形式
     // hash(8) + :(1) + NNN(3) + :(1) = 13文字は固定
     // chunk部分の最大長 = qr_cap
-    let qr_num = hash_data.len().div_ceil(qr_cap);
+    // 先頭に付く "NNN:" の 4 byte も含めて数える
+    let qr_num = (hash_data.len() + 4).div_ceil(qr_cap);
+    if qr_num > MAX_FRAGMENTS {
+        return Err(format!(
+            "データが大きすぎます: QRコードが {} 枚必要です (上限 {} 枚)",
+            qr_num, MAX_FRAGMENTS
+        ));
+    }
 
     // 8. qr_data 作成（実際のqr_numで）
     let qr_data_full = format!("{:0>3}:{}", qr_num, hash_data);

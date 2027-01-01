@@ -331,3 +331,62 @@ fn test_encode_then_decode_panel_via_file() {
     // 後片付け
     let _ = std::fs::remove_file(&tmp);
 }
+
+/// 分割の境界付近でも末尾が欠けないことを確認
+#[test]
+fn test_roundtrip_fragment_boundary() {
+    // qr_cap (レベル L は 2940) の倍数をまたぐ長さ
+    for len in (2150..2250).chain(4350..4450) {
+        let data = vec![7u8; len];
+        let result = encode::encode(EncodeInput {
+            data: data.clone(),
+            filename: "ab".to_string(),
+            compress: false,
+            ec_level: EcLevel::L,
+        })
+        .expect("encode failed");
+        let lines: Vec<&str> =
+            result.fragments.iter().map(|s| s.as_str()).collect();
+        let entries = decode::parse_lines(&lines);
+        let entry = entries.values().next().expect("no entry");
+        assert_eq!(decode::reconstruct(entry), Ok(data), "len={len}");
+    }
+}
+
+/// 999 枚を超える入力はエラーになる
+#[test]
+fn test_encode_too_large() {
+    let result = encode::encode(EncodeInput {
+        data: vec![0u8; 2_300_000],
+        filename: "big.bin".to_string(),
+        compress: false,
+        ec_level: EcLevel::L,
+    });
+    assert!(result.is_err());
+}
+
+/// 内容が書き換わったフラグメントは復元しない
+#[test]
+fn test_reconstruct_detects_corruption() {
+    let result = encode::encode(EncodeInput {
+        data: b"hello".to_vec(),
+        filename: "a.txt".to_string(),
+        compress: false,
+        ec_level: EcLevel::L,
+    })
+    .expect("encode failed");
+    let broken = result.fragments[0].replace("aGVsbG8=", "aGVsbA==");
+    assert_ne!(broken, result.fragments[0]);
+    let entries = decode::parse_lines(&[broken.as_str()]);
+    let entry = entries.values().next().expect("no entry");
+    assert!(decode::reconstruct(entry).is_err());
+}
+
+/// 出力先の外を指すファイル名は拒否する
+#[test]
+fn test_safe_file_name() {
+    for name in ["", "..", "../a", "/etc/passwd", "a\\b"] {
+        assert!(decode::safe_file_name(name).is_err(), "{name}");
+    }
+    assert!(decode::safe_file_name("報告書 v2.txt").is_ok());
+}

@@ -13,11 +13,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - ソースを `core/`、`iced/`、`src-tauri/` の3クレートに分割
 
-### Security
-- 復元するファイル名にパス区切りなどが含まれる場合は書き込まない (iced 版、Tauri 版)
+## [0.4.2] - 2027-01-01
 
 ### Fixed
-- iced 版: `HOME` が未設定の Windows でも Downloads ディレクトリに出力する
+- データ長が分割の境界にかかると、末尾の最大4文字がQRコードに含まれない不具合を修正
+  - **0.4.1 以前で生成したQRコードは、データが欠けている可能性があります。作り直してください**
+- QRコードが999枚を超える入力は、復元できないQRコードを作らずにエラーにする
+- `HOME` が未設定の Windows でも Downloads ディレクトリに出力する
+- GitHub リリース名に `refs/tags/` が含まれないようにする
+
+### Security
+- 復元時にハッシュを照合し、欠けや破損のあるデータは復元しない
+- パス区切りなどを含むファイル名は書き込まない
 
 ## [0.4.1] - 2026-12-31
 
@@ -147,7 +154,8 @@ Initial release.
 - CI/CD（GitHub Actions）
 - 包括的なテストスイート（48テスト）
 
-[Unreleased]: https://github.com/vert2air/File2QR/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/vert2air/File2QR/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/vert2air/File2QR/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/vert2air/File2QR/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/vert2air/File2QR/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/vert2air/File2QR/compare/v0.2.0...v0.3.0
