@@ -447,6 +447,8 @@ impl DecodePanel {
                                     Some(format!("UTF-8変換エラー: {}", e));
                             }
                         }
+                    } else if let Err(e) = decode::safe_file_name(&filename) {
+                        self.error_msg = Some(e);
                     } else {
                         let out_path = self.resolve_output_path(&filename);
                         if let Err(e) = std::fs::write(&out_path, &data) {
@@ -489,11 +491,7 @@ impl DecodePanel {
                 }
                 PathBuf::from(filename)
             }
-            OutputDir::Downloads => {
-                let home =
-                    std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
-                PathBuf::from(home).join("Downloads").join(filename)
-            }
+            OutputDir::Downloads => downloads_dir().join(filename),
             OutputDir::CurrentDir => PathBuf::from(filename),
             OutputDir::Custom(dir) => PathBuf::from(dir).join(filename),
         }
@@ -511,12 +509,7 @@ impl DecodePanel {
                     PathBuf::from(".")
                 }
             }
-            OutputDir::Downloads => {
-                let home = std::env::var("HOME")
-                    .or_else(|_| std::env::var("USERPROFILE"))
-                    .unwrap_or_else(|_| ".".to_string());
-                PathBuf::from(home).join("Downloads")
-            }
+            OutputDir::Downloads => downloads_dir(),
             OutputDir::CurrentDir => {
                 std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
             }
@@ -541,6 +534,13 @@ impl DecodePanel {
                 .spawn();
         }
     }
+}
+
+fn downloads_dir() -> PathBuf {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .unwrap_or_else(|| ".".into());
+    PathBuf::from(home).join("Downloads")
 }
 
 fn output_radio<'a>(

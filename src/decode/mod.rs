@@ -5,6 +5,7 @@ mod tests;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use percent_encoding::percent_decode_str;
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
 /// 1つのフラグメント行を解析した結果
@@ -155,6 +156,16 @@ pub fn reconstruct(entry: &HashEntry) -> Result<Vec<u8>, String> {
 
     let colon1 = qr_data.find(':').ok_or("フォーマットエラー")?;
     let rest = &qr_data[colon1 + 1..];
+
+    // 欠けや破損を検出する
+    let actual = hex::encode(&Sha256::digest(rest.as_bytes())[..4]);
+    if !actual.eq_ignore_ascii_case(&entry.hash) {
+        return Err(
+            "ハッシュが一致しません (データが欠けているか壊れています)"
+                .to_string(),
+        );
+    }
+
     let colon2 = rest.find(':').ok_or("フォーマットエラー")?;
     let rest2 = &rest[colon2 + 1..];
     let colon3 = rest2.find(':').ok_or("フォーマットエラー")?;
@@ -168,6 +179,18 @@ pub fn reconstruct(entry: &HashEntry) -> Result<Vec<u8>, String> {
         decompress_xz(&decoded)
     } else {
         Ok(decoded)
+    }
+}
+
+/// QR データ中のファイル名は外部入力なので、出力先の外に書けないようにする
+pub fn safe_file_name(name: &str) -> Result<&str, String> {
+    let bad = matches!(name, "" | "." | "..")
+        || name.contains(['/', '\\', '\0'])
+        || (cfg!(windows) && name.contains(':'));
+    if bad {
+        Err(format!("安全でないファイル名です: {}", name))
+    } else {
+        Ok(name)
     }
 }
 
