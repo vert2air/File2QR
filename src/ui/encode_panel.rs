@@ -62,12 +62,8 @@ impl EncodePanel {
                 self.file_path = p;
                 self.error_msg = None;
             }
-            EncodeMessage::FilePickRequested => {
-                if let Some(path) = rfd::FileDialog::new().pick_file() {
-                    self.file_path = path.to_string_lossy().to_string();
-                    self.error_msg = None;
-                }
-            }
+            // ダイアログは画面のスレッドを塞がないよう App が開く
+            EncodeMessage::FilePickRequested => {}
             EncodeMessage::FileDropped(p) => {
                 self.file_path = p;
                 self.error_msg = None;

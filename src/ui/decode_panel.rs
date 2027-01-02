@@ -86,13 +86,8 @@ impl DecodePanel {
                 self.add_file(p);
                 self.file_path_input.clear();
             }
-            DecodeMessage::FilePickRequested => {
-                if let Some(paths) = rfd::FileDialog::new().pick_files() {
-                    for p in paths {
-                        self.add_file(p.to_string_lossy().to_string());
-                    }
-                }
-            }
+            // ダイアログは画面のスレッドを塞がないよう App が開く
+            DecodeMessage::FilePickRequested => {}
             DecodeMessage::FileDropped(p) => {
                 self.add_file(p);
             }
@@ -116,13 +111,7 @@ impl DecodePanel {
                 self.custom_dir = s.clone();
                 self.output_dir = OutputDir::Custom(s);
             }
-            DecodeMessage::CustomDirPickRequested => {
-                if let Some(dir) = rfd::FileDialog::new().pick_folder() {
-                    self.custom_dir = dir.to_string_lossy().to_string();
-                    self.output_dir =
-                        OutputDir::Custom(self.custom_dir.clone());
-                }
-            }
+            DecodeMessage::CustomDirPickRequested => {}
             DecodeMessage::DecodePressed => {
                 self.decode_selected();
             }

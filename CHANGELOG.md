@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- ファイル選択ダイアログで Downloads などのフォルダを開くと、固まることがある不具合を修正
+
 ## [0.4.2] - 2027-01-01
 
 ### Fixed
