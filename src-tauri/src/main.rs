@@ -2,13 +2,13 @@
 
 mod logic;
 
-use base64::{Engine as _, engine::general_purpose::STANDARD};
 use file2qr_core::encode::{EcLevel, fragment::generate_qr_image};
 use file2qr_core::service::{self, OutputDir};
 use logic::{Analysis, DecodeOutcome};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Mutex;
+use tauri::ipc::Response;
 use tauri::{
     AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder,
 };
@@ -110,13 +110,13 @@ fn qr_info(state: State<'_, Generated>) -> Result<QrInfo, String> {
     Ok(QrInfo { id, total, default_scale })
 }
 
-/// index 番目の QR コードを PNG の data URL で返す
+/// index 番目の QR コードを PNG のバイナリで返す
 #[tauri::command]
 async fn qr_image(
     state: State<'_, Generated>,
     index: usize,
     scale: u32,
-) -> Result<String, String> {
+) -> Result<Response, String> {
     let (fragment, ec_level) = {
         let guard = state.0.lock().map_err(|e| e.to_string())?;
         let set = guard.as_ref().ok_or("QRコードがありません")?;
@@ -125,7 +125,7 @@ async fn qr_image(
     };
     let png =
         blocking(move || render_png(&fragment, ec_level, scale)).await??;
-    Ok(format!("data:image/png;base64,{}", STANDARD.encode(png)))
+    Ok(Response::new(png))
 }
 
 fn render_png(

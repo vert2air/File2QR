@@ -10,7 +10,7 @@
       { "label": "main", "title": "File2QR", "width": 1024, "height": 768 }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; img-src 'self' blob:; connect-src ipc: http://ipc.localhost"
     }
   },
   "bundle": {

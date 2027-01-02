@@ -5,7 +5,7 @@ const { getCurrentWindow } = window.__TAURI__.window;
 const $ = (id) => document.getElementById(id);
 const view = { rows: 2, cols: 3, scale: 2, page: 0 };
 let info = null;
-let cache = new Map(); // "番号:実効倍率" -> Promise<data URL>
+let cache = new Map(); // "番号:実効倍率" -> Promise<blob URL>
 
 // 実効倍率 = ベース倍率 × DPIスケーリング (四捨五入)
 const effectiveScale = () => Math.max(1, Math.round(view.scale * window.devicePixelRatio));
@@ -14,8 +14,18 @@ const totalPages = () => Math.max(1, Math.ceil(info.total / perPage()));
 
 function image(index, scale) {
   const key = `${index}:${scale}`;
-  if (!cache.has(key)) cache.set(key, invoke("qr_image", { index, scale }));
+  if (!cache.has(key)) {
+    const url = invoke("qr_image", { index, scale }).then((png) =>
+      URL.createObjectURL(new Blob([new Uint8Array(png)], { type: "image/png" })));
+    cache.set(key, url);
+  }
   return cache.get(key);
+}
+
+// blob URL は明示的に解放するまでメモリに残る
+function clearCache() {
+  for (const url of cache.values()) url.then(URL.revokeObjectURL, () => {});
+  cache = new Map();
 }
 
 // 表示していないページの分も裏で生成しておく
@@ -62,7 +72,7 @@ async function load(first = false) {
   info = await invoke("qr_info");
   if (first) view.scale = info.default_scale;
   view.page = 0;
-  cache = new Map();
+  clearCache();
   $("error").textContent = "";
   render();
   prefetch();
