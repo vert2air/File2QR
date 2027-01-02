@@ -49,6 +49,8 @@ pub fn analyze(files: &[String]) -> Analysis {
 #[derive(Debug, Default, Serialize)]
 pub struct DecodeOutcome {
     pub saved: usize,
+    /// 別名で保存したファイル名
+    pub renamed: Vec<String>,
     pub texts: Vec<String>,
     pub errors: Vec<String>,
 }
@@ -69,7 +71,12 @@ pub fn decode_selected(
             .ok_or_else(|| AppError::NoData(hash.clone()))
             .and_then(|entry| Ok(service::restore(entry, out_dir)?));
         match result {
-            Ok(Restored::File(_)) => out.saved += 1,
+            Ok(Restored::File { path, renamed }) => {
+                out.saved += 1;
+                if renamed && let Some(name) = path.file_name() {
+                    out.renamed.push(name.to_string_lossy().into_owned());
+                }
+            }
             Ok(Restored::Text(t)) => out.texts.push(t),
             Err(e) => out.errors.push(e.to_string()),
         }

@@ -155,9 +155,10 @@ $("run").onclick = async () => {
   clearResult();
   const args = { files: [...files], output: outputDir() };
   try {
-    const { saved, texts, errors } = await invoke("decode", { ...args, hashes: [...selected] });
+    const { saved, renamed, texts, errors } = await invoke("decode", { ...args, hashes: [...selected] });
     const done = [];
     if (saved) done.push(`${saved}件のファイルを復元しました`);
+    if (renamed.length) done.push(`同名のファイルがあるため別名で保存: ${renamed.join(", ")}`);
     if (texts.length) done.push("テキストを復元しました");
     $("status").textContent = done.length ? `✅ ${done.join(" / ")}` : "";
     $("decode-error").textContent = errors.map((e) => `❌ ${e}`).join("\n");

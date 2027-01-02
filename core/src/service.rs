@@ -6,6 +6,7 @@ use crate::encode::{self, EcLevel, EncodeInput};
 use crate::error::{Error, Result};
 use serde::Deserialize;
 use std::collections::HashMap;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 pub const DIRECT_TEXT: &str = "(direct_text)";
@@ -103,11 +104,15 @@ impl OutputDir {
 /// 復元結果
 #[derive(Debug)]
 pub enum Restored {
-    File(PathBuf),
+    /// `renamed` は、同名のファイルがあって別名で保存したとき `true`
+    File {
+        path: PathBuf,
+        renamed: bool,
+    },
     Text(String),
 }
 
-/// 1件を復元する。ファイルは `out_dir` の直下に書き込む
+/// 1件を復元する。ファイルは `out_dir` の直下に書き込み、上書きはしない
 pub fn restore(entry: &HashEntry, out_dir: &Path) -> Result<Restored> {
     let in_restore =
         |e| Error::Restore { hash: entry.hash.clone(), source: Box::new(e) };
@@ -122,10 +127,42 @@ pub fn restore(entry: &HashEntry, out_dir: &Path) -> Result<Restored> {
             .map(Restored::Text)
             .map_err(Error::Utf8);
     }
-    let path = out_dir.join(safe_file_name(name)?);
-    std::fs::write(&path, data)
-        .map_err(|source| Error::WriteFile { path: path.clone(), source })?;
-    Ok(Restored::File(path))
+    write_new(out_dir, safe_file_name(name)?, &data)
+}
+
+/// 同名のファイルがあれば "名前 (1).拡張子" のような別名で作成する
+fn write_new(out_dir: &Path, name: &str, data: &[u8]) -> Result<Restored> {
+    let stem = Path::new(name).file_stem().unwrap_or_default();
+    let ext = Path::new(name).extension();
+    let mut number = 0;
+    loop {
+        let candidate = if number == 0 {
+            name.to_string()
+        } else {
+            let ext = ext.map_or_else(String::new, |e| {
+                format!(".{}", e.to_string_lossy())
+            });
+            format!("{} ({}){}", stem.to_string_lossy(), number, ext)
+        };
+        let path = out_dir.join(candidate);
+        let error = |source| Error::WriteFile { path: path.clone(), source };
+        // 存在確認と作成を同時に行う (リンク先への書き込みもしない)
+        match std::fs::File::create_new(&path) {
+            Ok(mut file) => {
+                file.write_all(data).map_err(error)?;
+                return Ok(Restored::File { path, renamed: number > 0 });
+            }
+            // 同名のディレクトリは、OS によって別の種類のエラーになる
+            Err(e)
+                if number < 9999
+                    && (e.kind() == ErrorKind::AlreadyExists
+                        || path.is_dir()) =>
+            {
+                number += 1;
+            }
+            Err(e) => return Err(error(e)),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -150,6 +187,7 @@ mod tests {
     #[test]
     fn file_roundtrip() {
         let dir = temp_dir("file");
+        let _ = std::fs::remove_dir_all(dir.join("out"));
         let src = dir.join("data.bin");
         let data: Vec<u8> = (0..10_000).map(|i| (i % 251) as u8).collect();
         std::fs::write(&src, &data).unwrap();
@@ -159,6 +197,29 @@ mod tests {
         std::fs::create_dir_all(&out_dir).unwrap();
         restore(&entry_of(&frags), &out_dir).unwrap();
         assert_eq!(std::fs::read(out_dir.join("data.bin")).unwrap(), data);
+    }
+
+    #[test]
+    fn restore_does_not_overwrite() {
+        let dir = temp_dir("no-overwrite");
+        let src = dir.join("data.bin");
+        std::fs::write(&src, b"new").unwrap();
+        let frags =
+            make_fragments(src.to_str(), None, false, EcLevel::L).unwrap();
+        std::fs::write(&src, b"old").unwrap();
+
+        for expected in ["data (1).bin", "data (2).bin"] {
+            match restore(&entry_of(&frags), &dir).unwrap() {
+                Restored::File { path, renamed } => {
+                    assert!(renamed);
+                    assert_eq!(path, dir.join(expected));
+                    assert_eq!(std::fs::read(path).unwrap(), b"new");
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        assert_eq!(std::fs::read(&src).unwrap(), b"old");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

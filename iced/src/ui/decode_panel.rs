@@ -377,6 +377,7 @@ impl DecodePanel {
         self.decoded_text = None;
 
         let mut success_count = 0;
+        let mut renamed_files = Vec::new();
 
         for hash in self.selected_hashes.clone() {
             let Some(entry) = self.entries.get(&hash) else {
@@ -387,7 +388,13 @@ impl DecodePanel {
                 .resolve_output_dir()
                 .and_then(|dir| service::restore(entry, &dir));
             match result {
-                Ok(Restored::File(_)) => success_count += 1,
+                Ok(Restored::File { path, renamed }) => {
+                    success_count += 1;
+                    if renamed && let Some(name) = path.file_name() {
+                        renamed_files
+                            .push(name.to_string_lossy().into_owned());
+                    }
+                }
                 Ok(Restored::Text(t)) => {
                     self.decoded_content = text_editor::Content::with_text(&t);
                     self.decoded_text = Some(t);
@@ -405,6 +412,17 @@ impl DecodePanel {
                     success_count
                 ));
             }
+        }
+
+        if !renamed_files.is_empty() {
+            let note = format!(
+                "同名のファイルがあるため別名で保存: {}",
+                renamed_files.join(", ")
+            );
+            self.status_msg = Some(match self.status_msg.take() {
+                Some(status) => format!("{status} / {note}"),
+                None => note,
+            });
         }
     }
 
