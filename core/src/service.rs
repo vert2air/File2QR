@@ -5,7 +5,7 @@ use crate::decode::{self, HashEntry};
 use crate::encode::{self, EcLevel, EncodeInput};
 use crate::error::{Error, Result};
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
@@ -101,19 +101,33 @@ impl OutputDir {
     }
 }
 
+/// ファイルをどう保存したか
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Saved {
+    Created,
+    /// 同名のファイルがあったので別名にした
+    Renamed,
+    /// 同名のファイルを置き換えた
+    Overwritten,
+}
+
 /// 復元結果
 #[derive(Debug)]
 pub enum Restored {
-    /// `renamed` は、同名のファイルがあって別名で保存したとき `true`
-    File {
-        path: PathBuf,
-        renamed: bool,
-    },
+    File { path: PathBuf, saved: Saved },
     Text(String),
 }
 
-/// 1件を復元する。ファイルは `out_dir` の直下に書き込み、上書きはしない
-pub fn restore(entry: &HashEntry, out_dir: &Path) -> Result<Restored> {
+/// 1件を復元する。ファイルは `out_dir` の直下に書き込む。
+///
+/// `overwrite` が `false` なら、同名のファイルがあれば別名にする。
+/// `written` には今回の復元で書いたファイルを記録し、それは上書きしない。
+pub fn restore(
+    entry: &HashEntry,
+    out_dir: &Path,
+    overwrite: bool,
+    written: &mut HashSet<PathBuf>,
+) -> Result<Restored> {
     let in_restore =
         |e| Error::Restore { hash: entry.hash.clone(), source: Box::new(e) };
     let meta = entry
@@ -127,11 +141,41 @@ pub fn restore(entry: &HashEntry, out_dir: &Path) -> Result<Restored> {
             .map(Restored::Text)
             .map_err(Error::Utf8);
     }
-    write_new(out_dir, safe_file_name(name)?, &data)
+    let name = safe_file_name(name)?;
+    let path = out_dir.join(name);
+    let (path, saved) = if overwrite && replaceable(&path, written) {
+        replace(out_dir, &path, &data)?;
+        (path, Saved::Overwritten)
+    } else {
+        write_new(out_dir, name, &data)?
+    };
+    // 大文字小文字の違いなどを吸収するため、正規化したパスで覚える
+    written.extend(std::fs::canonicalize(&path));
+    Ok(Restored::File { path, saved })
+}
+
+/// 上書きしてよい既存のファイルがあるか
+fn replaceable(path: &Path, written: &HashSet<PathBuf>) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| !m.is_dir())
+        && std::fs::canonicalize(path).map_or(true, |p| !written.contains(&p))
+}
+
+/// 一時ファイルに書いてから置き換える。失敗しても元のファイルは残る
+fn replace(out_dir: &Path, path: &Path, data: &[u8]) -> Result<()> {
+    let temp_name = format!(".file2qr-{}.tmp", std::process::id());
+    let (temp, _) = write_new(out_dir, &temp_name, data)?;
+    std::fs::rename(&temp, path).map_err(|source| {
+        let _ = std::fs::remove_file(&temp);
+        Error::WriteFile { path: path.to_path_buf(), source }
+    })
 }
 
 /// 同名のファイルがあれば "名前 (1).拡張子" のような別名で作成する
-fn write_new(out_dir: &Path, name: &str, data: &[u8]) -> Result<Restored> {
+fn write_new(
+    out_dir: &Path,
+    name: &str,
+    data: &[u8],
+) -> Result<(PathBuf, Saved)> {
     let stem = Path::new(name).file_stem().unwrap_or_default();
     let ext = Path::new(name).extension();
     let mut number = 0;
@@ -150,7 +194,9 @@ fn write_new(out_dir: &Path, name: &str, data: &[u8]) -> Result<Restored> {
         match std::fs::File::create_new(&path) {
             Ok(mut file) => {
                 file.write_all(data).map_err(error)?;
-                return Ok(Restored::File { path, renamed: number > 0 });
+                let saved =
+                    if number == 0 { Saved::Created } else { Saved::Renamed };
+                return Ok((path, saved));
             }
             // 同名のディレクトリは、OS によって別の種類のエラーになる
             Err(e)
@@ -184,6 +230,15 @@ mod tests {
         decode::parse_lines(&refs).into_values().next().unwrap()
     }
 
+    fn restore_once(
+        fragments: &[String],
+        out_dir: &Path,
+        overwrite: bool,
+    ) -> Restored {
+        let entry = entry_of(fragments);
+        restore(&entry, out_dir, overwrite, &mut HashSet::new()).unwrap()
+    }
+
     #[test]
     fn file_roundtrip() {
         let dir = temp_dir("file");
@@ -195,7 +250,7 @@ mod tests {
             make_fragments(src.to_str(), None, false, EcLevel::L).unwrap();
         let out_dir = dir.join("out");
         std::fs::create_dir_all(&out_dir).unwrap();
-        restore(&entry_of(&frags), &out_dir).unwrap();
+        restore_once(&frags, &out_dir, false);
         assert_eq!(std::fs::read(out_dir.join("data.bin")).unwrap(), data);
     }
 
@@ -209,9 +264,9 @@ mod tests {
         std::fs::write(&src, b"old").unwrap();
 
         for expected in ["data (1).bin", "data (2).bin"] {
-            match restore(&entry_of(&frags), &dir).unwrap() {
-                Restored::File { path, renamed } => {
-                    assert!(renamed);
+            match restore_once(&frags, &dir, false) {
+                Restored::File { path, saved } => {
+                    assert_eq!(saved, Saved::Renamed);
                     assert_eq!(path, dir.join(expected));
                     assert_eq!(std::fs::read(path).unwrap(), b"new");
                 }
@@ -223,10 +278,40 @@ mod tests {
     }
 
     #[test]
+    fn restore_overwrites_when_requested() {
+        let dir = temp_dir("overwrite");
+        let src = dir.join("data.bin");
+        std::fs::write(&src, b"new").unwrap();
+        let frags =
+            make_fragments(src.to_str(), None, false, EcLevel::L).unwrap();
+        std::fs::write(&src, b"old").unwrap();
+        let entry = entry_of(&frags);
+        let mut written = HashSet::new();
+
+        // 1件目は置き換え、同じ回の2件目は1件目を残して別名にする
+        for (file, expected) in [
+            ("data.bin", Saved::Overwritten),
+            ("data (1).bin", Saved::Renamed),
+        ] {
+            match restore(&entry, &dir, true, &mut written).unwrap() {
+                Restored::File { path, saved } => {
+                    assert_eq!(saved, expected);
+                    assert_eq!(path, dir.join(file));
+                    assert_eq!(std::fs::read(path).unwrap(), b"new");
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        // 一時ファイルは残らない
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn text_roundtrip() {
         let frags = make_fragments(None, Some("こんにちは"), true, EcLevel::H)
             .unwrap();
-        match restore(&entry_of(&frags), Path::new("")).unwrap() {
+        match restore_once(&frags, Path::new(""), false) {
             Restored::Text(t) => assert_eq!(t, "こんにちは"),
             other => panic!("{other:?}"),
         }

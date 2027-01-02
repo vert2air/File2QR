@@ -1,8 +1,8 @@
 use crate::decode::HashEntry;
-use crate::service::{self, Restored};
+use crate::service::{self, Restored, Saved};
 use iced::widget::{
-    button, column, container, horizontal_rule, row, scrollable, text,
-    text_editor, text_input,
+    button, checkbox, column, container, horizontal_rule, row, scrollable,
+    text, text_editor, text_input,
 };
 use iced::{Element, Length};
 use std::collections::HashMap;
@@ -22,6 +22,7 @@ pub enum DecodeMessage {
     OutputDirChanged(OutputDir),
     CustomDirChanged(String),
     CustomDirPickRequested,
+    OverwriteToggled(bool),
     DecodePressed,
     OpenFolderPressed,
     TextEditorAction(text_editor::Action),
@@ -34,6 +35,8 @@ pub struct DecodePanel {
     pub selected_hashes: std::collections::HashSet<String>,
     pub output_dir: OutputDir,
     pub custom_dir: String,
+    /// 同名のファイルを上書きするか (保存せず、起動時は常にオフ)
+    pub overwrite: bool,
     pub decoded_text: Option<String>,
     pub status_msg: Option<String>,
     pub error_msg: Option<String>,
@@ -50,6 +53,7 @@ impl Default for DecodePanel {
             selected_hashes: std::collections::HashSet::new(),
             output_dir: OutputDir::SameAsInput,
             custom_dir: String::new(),
+            overwrite: false,
             decoded_text: None,
             status_msg: None,
             error_msg: None,
@@ -95,6 +99,9 @@ impl DecodePanel {
                 self.output_dir = OutputDir::Custom(s);
             }
             DecodeMessage::CustomDirPickRequested => {}
+            DecodeMessage::OverwriteToggled(on) => {
+                self.overwrite = on;
+            }
             DecodeMessage::DecodePressed => {
                 self.decode_selected();
             }
@@ -284,6 +291,8 @@ impl DecodePanel {
             text("📁 出力先:").size(14),
             output_radios,
             custom_dir_row,
+            checkbox("同名のファイルは上書きする", self.overwrite)
+                .on_toggle(DecodeMessage::OverwriteToggled),
             horizontal_rule(1),
             decode_btn,
             status_view,
@@ -378,21 +387,28 @@ impl DecodePanel {
 
         let mut success_count = 0;
         let mut renamed_files = Vec::new();
+        let mut overwritten_files = Vec::new();
+        let overwrite = self.overwrite;
+        let mut written = std::collections::HashSet::new();
 
         for hash in self.selected_hashes.clone() {
             let Some(entry) = self.entries.get(&hash) else {
                 continue;
             };
 
-            let result = self
-                .resolve_output_dir()
-                .and_then(|dir| service::restore(entry, &dir));
+            let result = self.resolve_output_dir().and_then(|dir| {
+                service::restore(entry, &dir, overwrite, &mut written)
+            });
             match result {
-                Ok(Restored::File { path, renamed }) => {
+                Ok(Restored::File { path, saved }) => {
                     success_count += 1;
-                    if renamed && let Some(name) = path.file_name() {
-                        renamed_files
-                            .push(name.to_string_lossy().into_owned());
+                    let list = match saved {
+                        Saved::Created => continue,
+                        Saved::Renamed => &mut renamed_files,
+                        Saved::Overwritten => &mut overwritten_files,
+                    };
+                    if let Some(name) = path.file_name() {
+                        list.push(name.to_string_lossy().into_owned());
                     }
                 }
                 Ok(Restored::Text(t)) => {
@@ -414,11 +430,14 @@ impl DecodePanel {
             }
         }
 
-        if !renamed_files.is_empty() {
-            let note = format!(
-                "同名のファイルがあるため別名で保存: {}",
-                renamed_files.join(", ")
-            );
+        for (label, names) in [
+            ("同名のファイルがあるため別名で保存", renamed_files),
+            ("上書き", overwritten_files),
+        ] {
+            if names.is_empty() {
+                continue;
+            }
+            let note = format!("{label}: {}", names.join(", "));
             self.status_msg = Some(match self.status_msg.take() {
                 Some(status) => format!("{status} / {note}"),
                 None => note,

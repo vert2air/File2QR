@@ -188,9 +188,11 @@ async fn decode(
     files: Vec<String>,
     hashes: Vec<String>,
     output: OutputDir,
+    overwrite: bool,
 ) -> Result<DecodeOutcome, AppError> {
     let dir = output_path(&app, &output, &files)?;
-    blocking(move || logic::decode_selected(&files, &hashes, &dir)).await
+    blocking(move || logic::decode_selected(&files, &hashes, &dir, overwrite))
+        .await
 }
 
 #[tauri::command]

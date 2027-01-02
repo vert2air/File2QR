@@ -2,8 +2,9 @@
 
 use crate::error::AppError;
 use file2qr_core::encode::EcLevel;
-use file2qr_core::service::{self, Restored};
+use file2qr_core::service::{self, Restored, Saved};
 use serde::Serialize;
+use std::collections::HashSet;
 use std::path::Path;
 
 pub fn parse_level(s: &str) -> Result<EcLevel, AppError> {
@@ -51,6 +52,8 @@ pub struct DecodeOutcome {
     pub saved: usize,
     /// 別名で保存したファイル名
     pub renamed: Vec<String>,
+    /// 上書きしたファイル名
+    pub overwritten: Vec<String>,
     pub texts: Vec<String>,
     pub errors: Vec<String>,
 }
@@ -59,22 +62,31 @@ pub fn decode_selected(
     files: &[String],
     hashes: &[String],
     out_dir: &Path,
+    overwrite: bool,
 ) -> DecodeOutcome {
     let (map, errors) = service::load_entries(files);
     let mut out = DecodeOutcome {
         errors: errors.iter().map(ToString::to_string).collect(),
         ..Default::default()
     };
+    let mut written = HashSet::new();
     for hash in hashes {
         let result = map
             .get(hash)
             .ok_or_else(|| AppError::NoData(hash.clone()))
-            .and_then(|entry| Ok(service::restore(entry, out_dir)?));
+            .and_then(|entry| {
+                Ok(service::restore(entry, out_dir, overwrite, &mut written)?)
+            });
         match result {
-            Ok(Restored::File { path, renamed }) => {
+            Ok(Restored::File { path, saved }) => {
                 out.saved += 1;
-                if renamed && let Some(name) = path.file_name() {
-                    out.renamed.push(name.to_string_lossy().into_owned());
+                let list = match saved {
+                    Saved::Created => continue,
+                    Saved::Renamed => &mut out.renamed,
+                    Saved::Overwritten => &mut out.overwritten,
+                };
+                if let Some(name) = path.file_name() {
+                    list.push(name.to_string_lossy().into_owned());
                 }
             }
             Ok(Restored::Text(t)) => out.texts.push(t),
@@ -170,7 +182,7 @@ mod tests {
         let files = write_input(&dir, &text_fragments("こんにちは"));
         let hash = analyze(&files).entries[0].hash.clone();
 
-        let outcome = decode_selected(&files, &[hash], &dir);
+        let outcome = decode_selected(&files, &[hash], &dir, false);
 
         assert!(outcome.errors.is_empty());
         assert_eq!(outcome.saved, 0);
@@ -196,7 +208,7 @@ mod tests {
         let out_dir = dir.join("out");
         std::fs::create_dir_all(&out_dir).unwrap();
 
-        let outcome = decode_selected(&files, &[hash], &out_dir);
+        let outcome = decode_selected(&files, &[hash], &out_dir, false);
 
         assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
         assert_eq!(outcome.saved, 1);
@@ -209,7 +221,8 @@ mod tests {
         let dir = temp_dir("unknown");
         let files = write_input(&dir, &text_fragments("hello"));
 
-        let outcome = decode_selected(&files, &["00000000".to_string()], &dir);
+        let outcome =
+            decode_selected(&files, &["00000000".to_string()], &dir, false);
 
         assert_eq!(outcome.saved, 0);
         assert_eq!(outcome.errors.len(), 1);

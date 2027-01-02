@@ -155,10 +155,11 @@ $("run").onclick = async () => {
   clearResult();
   const args = { files: [...files], output: outputDir() };
   try {
-    const { saved, renamed, texts, errors } = await invoke("decode", { ...args, hashes: [...selected] });
+    const { saved, renamed, overwritten, texts, errors } = await invoke("decode", { ...args, hashes: [...selected], overwrite: $("overwrite").checked });
     const done = [];
     if (saved) done.push(`${saved}件のファイルを復元しました`);
     if (renamed.length) done.push(`同名のファイルがあるため別名で保存: ${renamed.join(", ")}`);
+    if (overwritten.length) done.push(`上書き: ${overwritten.join(", ")}`);
     if (texts.length) done.push("テキストを復元しました");
     $("status").textContent = done.length ? `✅ ${done.join(" / ")}` : "";
     $("decode-error").textContent = errors.map((e) => `❌ ${e}`).join("\n");
