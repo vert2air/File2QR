@@ -13,6 +13,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - ソースを `core/`、`iced/`、`src-tauri/` の3クレートに分割
 
+## [0.4.3] - 2027-01-02
+
+### Fixed
+- ファイル選択ダイアログで Downloads などのフォルダを開くと、固まることがある不具合を修正
+
+### Changed
+- 依存関係の更新
+  - rfd: 0.17.2 → 0.18.0
+  - sha2: 0.11.0 → 0.11.3
+  - log: 0.4.33 → 0.4.35
+  - env_logger: 0.11.11 → 0.11.13
+
 ## [0.4.2] - 2027-01-01
 
 ### Fixed
@@ -154,7 +166,8 @@ Initial release.
 - CI/CD（GitHub Actions）
 - 包括的なテストスイート（48テスト）
 
-[Unreleased]: https://github.com/vert2air/File2QR/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/vert2air/File2QR/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/vert2air/File2QR/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/vert2air/File2QR/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/vert2air/File2QR/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/vert2air/File2QR/compare/v0.3.0...v0.4.0
