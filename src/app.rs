@@ -1,6 +1,9 @@
-use crate::ui::{decode_panel::DecodePanel, encode_panel::EncodePanel};
+use crate::ui::decode_panel::{DecodeMessage, DecodePanel};
+use crate::ui::encode_panel::{EncodeMessage, EncodePanel};
 use iced::widget::{button, column, container, horizontal_rule, row, text};
-use iced::{Element, Length, Subscription};
+use iced::{Element, Length, Subscription, Task};
+use std::future::Future;
+use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Tab {
@@ -17,12 +20,16 @@ pub enum Message {
     KeyRight,
     KeyLeft,
     KeySpace,
+    /// ファイル選択ダイアログが閉じた (中身は選択結果を反映するメッセージ)
+    DialogClosed(Vec<Message>),
 }
 
 pub struct App {
     pub current_tab: Tab,
     pub encode_panel: EncodePanel,
     pub decode_panel: DecodePanel,
+    /// ダイアログを二重に開かないためのフラグ
+    dialog_open: bool,
 }
 
 impl Default for App {
@@ -31,13 +38,74 @@ impl Default for App {
             current_tab: Tab::Encode,
             encode_panel: EncodePanel::default(),
             decode_panel: DecodePanel::default(),
+            dialog_open: false,
         }
     }
 }
 
 impl App {
-    pub fn update(&mut self, message: Message) {
+    pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            // 同期版のダイアログは画面のスレッドを止めるため、
+            // フォルダによっては固まる。非同期版を Task で待つ
+            Message::Encode(EncodeMessage::FilePickRequested) => {
+                if !self.dialog_open {
+                    let dialog = rfd::AsyncFileDialog::new().pick_file();
+                    return self.wait_dialog(async move {
+                        dialog
+                            .await
+                            .map(|f| {
+                                Message::Encode(EncodeMessage::FileDropped(
+                                    path_string(f.path()),
+                                ))
+                            })
+                            .into_iter()
+                            .collect()
+                    });
+                }
+            }
+            Message::Decode(DecodeMessage::FilePickRequested) => {
+                if !self.dialog_open {
+                    let dialog = rfd::AsyncFileDialog::new().pick_files();
+                    return self.wait_dialog(async move {
+                        dialog
+                            .await
+                            .unwrap_or_default()
+                            .iter()
+                            .map(|f| {
+                                Message::Decode(DecodeMessage::FileDropped(
+                                    path_string(f.path()),
+                                ))
+                            })
+                            .collect()
+                    });
+                }
+            }
+            Message::Decode(DecodeMessage::CustomDirPickRequested) => {
+                if !self.dialog_open {
+                    let dialog = rfd::AsyncFileDialog::new().pick_folder();
+                    return self.wait_dialog(async move {
+                        dialog
+                            .await
+                            .map(|f| {
+                                Message::Decode(
+                                    DecodeMessage::CustomDirChanged(
+                                        path_string(f.path()),
+                                    ),
+                                )
+                            })
+                            .into_iter()
+                            .collect()
+                    });
+                }
+            }
+            Message::DialogClosed(results) => {
+                self.dialog_open = false;
+                for result in results {
+                    // 反映するだけで、新しい Task は発生しない
+                    let _ = self.update(result);
+                }
+            }
             Message::TabSelected(tab) => {
                 self.current_tab = tab;
             }
@@ -84,6 +152,15 @@ impl App {
                 }
             }
         }
+        Task::none()
+    }
+
+    fn wait_dialog(
+        &mut self,
+        dialog: impl Future<Output = Vec<Message>> + Send + 'static,
+    ) -> Task<Message> {
+        self.dialog_open = true;
+        Task::perform(dialog, Message::DialogClosed)
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
@@ -151,6 +228,10 @@ impl App {
     }
 }
 
+fn path_string(path: &Path) -> String {
+    path.to_string_lossy().to_string()
+}
+
 fn tab_button<'a>(
     label: &'a str,
     tab: Tab,
@@ -165,4 +246,18 @@ fn tab_button<'a>(
     }
     .on_press(Message::TabSelected(tab))
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dialog_result_is_applied() {
+        let mut app = App { dialog_open: true, ..App::default() };
+        let picked = Message::Encode(EncodeMessage::FileDropped("a".into()));
+        let _ = app.update(Message::DialogClosed(vec![picked]));
+        assert_eq!(app.encode_panel.file_path, "a");
+        assert!(!app.dialog_open);
+    }
 }
