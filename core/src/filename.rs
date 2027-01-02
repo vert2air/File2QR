@@ -26,7 +26,10 @@ fn problems(name: &str, windows: bool) -> Vec<NameProblem> {
         return found;
     }
     if name.contains(['/', '\\', '\0']) {
-        add(false, "区切り文字があり、出力先の外を指せる".to_string());
+        add(
+            false,
+            "フォルダの指定 (「/」や「\\」) が含まれている".to_string(),
+        );
     }
     if windows && name.contains(':') {
         add(false, "「:」は別のドライブや隠れたデータを指せる".to_string());
@@ -82,7 +85,8 @@ Windows で特殊な扱いになる名前でも、そのまま保存します。
 ・末尾が「.」や空白の名前
 そのまま保存したファイルは、エクスプローラーで開けない、
 削除できない、などのことがあります。
-「..」や「/」を使った、出力先の外を指せる名前は保存しません。";
+ファイル名にフォルダの指定 (「..」や「\\」など) を含むものは、
+チェックしても保存しません。";
 
 /// チェックボックスの説明。`names` は復元対象に選んだファイル名
 pub fn unsafe_name_help<'a>(
