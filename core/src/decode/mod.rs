@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod tests;
 
+use crate::error::{Error, Result};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use percent_encoding::percent_decode_str;
 use sha2::{Digest, Sha256};
@@ -140,62 +141,49 @@ fn extract_meta(chunk: &str) -> Option<Meta> {
 }
 
 /// 完全なHashEntryからデータを復元
-pub fn reconstruct(entry: &HashEntry) -> Result<Vec<u8>, String> {
-    let meta = entry.meta.as_ref().ok_or("QRコード数が不明")?;
+pub fn reconstruct(entry: &HashEntry) -> Result<Vec<u8>> {
+    let meta = entry.meta.as_ref().ok_or(Error::UnknownQrCount)?;
 
     let mut qr_data = String::new();
     for i in 1..=meta.qr_num {
-        let chunk = entry
-            .fragments
-            .get(&i)
-            .ok_or(format!("フラグメント {} が不足しています", i))?;
+        let chunk =
+            entry.fragments.get(&i).ok_or(Error::MissingFragment(i))?;
         qr_data.push_str(chunk);
     }
 
-    let colon1 = qr_data.find(':').ok_or("フォーマットエラー")?;
+    let colon1 = qr_data.find(':').ok_or(Error::Format)?;
     let rest = &qr_data[colon1 + 1..];
 
     // 欠けや破損を検出する
     let actual = hex::encode(&Sha256::digest(rest.as_bytes())[..4]);
     if !actual.eq_ignore_ascii_case(&entry.hash) {
-        return Err(
-            "ハッシュが一致しません (データが欠けているか壊れています)"
-                .to_string(),
-        );
+        return Err(Error::HashMismatch);
     }
 
-    let colon2 = rest.find(':').ok_or("フォーマットエラー")?;
+    let colon2 = rest.find(':').ok_or(Error::Format)?;
     let rest2 = &rest[colon2 + 1..];
-    let colon3 = rest2.find(':').ok_or("フォーマットエラー")?;
+    let colon3 = rest2.find(':').ok_or(Error::Format)?;
     let b64 = &rest2[colon3 + 1..];
 
-    let decoded = STANDARD
-        .decode(b64)
-        .map_err(|e| format!("Base64デコードエラー: {}", e))?;
+    let decoded = STANDARD.decode(b64).map_err(Error::Base64)?;
 
     if meta.compressed { decompress_xz(&decoded) } else { Ok(decoded) }
 }
 
 /// QR データ中のファイル名は外部入力なので、出力先の外に書けないようにする
-pub fn safe_file_name(name: &str) -> Result<&str, String> {
+pub fn safe_file_name(name: &str) -> Result<&str> {
     let bad = matches!(name, "" | "." | "..")
         || name.contains(['/', '\\', '\0'])
         || (cfg!(windows) && name.contains(':'));
-    if bad {
-        Err(format!("安全でないファイル名です: {}", name))
-    } else {
-        Ok(name)
-    }
+    if bad { Err(Error::UnsafeFileName(name.to_string())) } else { Ok(name) }
 }
 
-fn decompress_xz(data: &[u8]) -> Result<Vec<u8>, String> {
+fn decompress_xz(data: &[u8]) -> Result<Vec<u8>> {
     use std::io::Read;
     use xz2::read::XzDecoder;
 
     let mut decoder = XzDecoder::new(data);
     let mut out = Vec::new();
-    decoder
-        .read_to_end(&mut out)
-        .map_err(|e| format!("xz解凍エラー: {}", e))?;
+    decoder.read_to_end(&mut out).map_err(Error::Decompress)?;
     Ok(out)
 }

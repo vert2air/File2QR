@@ -1616,6 +1616,7 @@ dependencies = [
  "qrcodegen",
  "serde",
  "sha2 0.11.3",
+ "thiserror 2.0.18",
  "xz2",
 ]
 
@@ -1629,6 +1630,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "thiserror 2.0.18",
 ]
 
 [[package]]

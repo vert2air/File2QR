@@ -1,16 +1,17 @@
 //! 画面に返す形への変換。共通処理は file2qr-core にある。
 
+use crate::error::AppError;
 use file2qr_core::encode::EcLevel;
 use file2qr_core::service::{self, Restored};
 use serde::Serialize;
 use std::path::Path;
 
-pub fn parse_level(s: &str) -> Result<EcLevel, String> {
+pub fn parse_level(s: &str) -> Result<EcLevel, AppError> {
     EcLevel::all()
         .iter()
         .copied()
         .find(|l| l.label() == s)
-        .ok_or_else(|| format!("不明なエラー訂正レベル: {}", s))
+        .ok_or_else(|| AppError::UnknownLevel(s.to_string()))
 }
 
 #[derive(Debug, Serialize)]
@@ -41,6 +42,7 @@ pub fn analyze(files: &[String]) -> Analysis {
         })
         .collect();
     entries.sort_by(|a, b| a.hash.cmp(&b.hash));
+    let errors = errors.iter().map(ToString::to_string).collect();
     Analysis { entries, errors }
 }
 
@@ -57,18 +59,19 @@ pub fn decode_selected(
     out_dir: &Path,
 ) -> DecodeOutcome {
     let (map, errors) = service::load_entries(files);
-    let mut out = DecodeOutcome { errors, ..Default::default() };
+    let mut out = DecodeOutcome {
+        errors: errors.iter().map(ToString::to_string).collect(),
+        ..Default::default()
+    };
     for hash in hashes {
         let result = map
             .get(hash)
-            .ok_or_else(|| {
-                format!("復元エラー ({}): データがありません", hash)
-            })
-            .and_then(|entry| service::restore(entry, out_dir));
+            .ok_or_else(|| AppError::NoData(hash.clone()))
+            .and_then(|entry| Ok(service::restore(entry, out_dir)?));
         match result {
             Ok(Restored::File(_)) => out.saved += 1,
             Ok(Restored::Text(t)) => out.texts.push(t),
-            Err(e) => out.errors.push(e),
+            Err(e) => out.errors.push(e.to_string()),
         }
     }
     out

@@ -198,7 +198,10 @@ fn test_incomplete_fragments_not_reconstructable() {
 
     assert!(!entry.is_complete());
     assert!(!entry.missing_indices().is_empty());
-    assert!(decode::reconstruct(entry).is_err());
+    assert!(matches!(
+        decode::reconstruct(entry),
+        Err(file2qr_core::Error::MissingFragment(_))
+    ));
 }
 
 // ── EncodePanel の UI 統合 ─────────────────────────────────────────────────
@@ -349,7 +352,7 @@ fn test_roundtrip_fragment_boundary() {
             result.fragments.iter().map(|s| s.as_str()).collect();
         let entries = decode::parse_lines(&lines);
         let entry = entries.values().next().expect("no entry");
-        assert_eq!(decode::reconstruct(entry), Ok(data), "len={len}");
+        assert_eq!(decode::reconstruct(entry).unwrap(), data, "len={len}");
     }
 }
 
@@ -362,7 +365,7 @@ fn test_encode_too_large() {
         compress: false,
         ec_level: EcLevel::L,
     });
-    assert!(result.is_err());
+    assert!(matches!(result, Err(file2qr_core::Error::TooLarge { .. })));
 }
 
 /// 内容が書き換わったフラグメントは復元しない
@@ -379,7 +382,10 @@ fn test_reconstruct_detects_corruption() {
     assert_ne!(broken, result.fragments[0]);
     let entries = decode::parse_lines(&[broken.as_str()]);
     let entry = entries.values().next().expect("no entry");
-    assert!(decode::reconstruct(entry).is_err());
+    assert!(matches!(
+        decode::reconstruct(entry),
+        Err(file2qr_core::Error::HashMismatch)
+    ));
 }
 
 /// 出力先の外を指すファイル名は拒否する

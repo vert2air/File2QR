@@ -212,7 +212,7 @@ impl EncodePanel {
                 self.qr_window = Some(QrWindow::new(fragments, self.ec_level));
             }
             Err(e) => {
-                self.error_msg = Some(e);
+                self.error_msg = Some(e.to_string());
             }
         }
     }

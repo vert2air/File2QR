@@ -1,4 +1,5 @@
 use crate::encode::EcLevel;
+use crate::error::{Error, Result};
 use image::{GrayImage, Luma};
 use qrcodegen::{QrCode, QrCodeEcc, QrSegment, Version};
 
@@ -8,7 +9,7 @@ pub fn generate_qr_image(
     data: &str,
     ec_level: EcLevel,
     scale: u32,
-) -> Result<GrayImage, String> {
+) -> Result<GrayImage> {
     let qr_ec = match ec_level {
         EcLevel::L => QrCodeEcc::Low,
         EcLevel::M => QrCodeEcc::Medium,
@@ -28,7 +29,7 @@ pub fn generate_qr_image(
         None,             // マスクパターン自動選択
         true,             // 最適化有効
     )
-    .map_err(|e| format!("QRコード生成エラー: {:?}", e))?;
+    .map_err(Error::QrImage)?;
 
     // QRコードのサイズを取得
     let width = code.size() as usize;

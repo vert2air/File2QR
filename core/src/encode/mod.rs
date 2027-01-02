@@ -3,6 +3,7 @@ pub mod fragment;
 #[cfg(test)]
 mod tests;
 
+use crate::error::{Error, Result};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use sha2::{Digest, Sha256};
@@ -72,7 +73,7 @@ pub struct EncodeResult {
 }
 
 /// メインエンコード処理
-pub fn encode(input: EncodeInput) -> Result<EncodeResult, String> {
+pub fn encode(input: EncodeInput) -> Result<EncodeResult> {
     // 1. 圧縮
     let data: Cow<[u8]> = if input.compress {
         Cow::Owned(compress_xz(&input.data)?)
@@ -111,10 +112,7 @@ pub fn encode(input: EncodeInput) -> Result<EncodeResult, String> {
     // 先頭に付く "NNN:" の 4 byte も含めて数える
     let qr_num = (hash_data.len() + 4).div_ceil(qr_cap);
     if qr_num > MAX_FRAGMENTS {
-        return Err(format!(
-            "データが大きすぎます: QRコードが {} 枚必要です (上限 {} 枚)",
-            qr_num, MAX_FRAGMENTS
-        ));
+        return Err(Error::TooLarge { required: qr_num, max: MAX_FRAGMENTS });
     }
 
     // 8. qr_data 作成（実際のqr_numで）
@@ -152,11 +150,11 @@ pub fn encode(input: EncodeInput) -> Result<EncodeResult, String> {
     Ok(EncodeResult { fragments })
 }
 
-fn compress_xz(data: &[u8]) -> Result<Vec<u8>, String> {
+fn compress_xz(data: &[u8]) -> Result<Vec<u8>> {
     use std::io::Write;
     use xz2::write::XzEncoder;
 
     let mut encoder = XzEncoder::new(Vec::new(), 6);
-    encoder.write_all(data).map_err(|e| format!("xz圧縮エラー: {}", e))?;
-    encoder.finish().map_err(|e| format!("xz圧縮完了エラー: {}", e))
+    encoder.write_all(data).map_err(Error::Compress)?;
+    encoder.finish().map_err(Error::CompressFinish)
 }

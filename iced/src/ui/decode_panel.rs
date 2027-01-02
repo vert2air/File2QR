@@ -363,7 +363,7 @@ impl DecodePanel {
     fn reparse_all(&mut self) {
         let (entries, errors) = service::load_entries(&self.input_files);
         self.entries = entries;
-        self.error_msg = errors.into_iter().last();
+        self.error_msg = errors.last().map(ToString::to_string);
     }
 
     fn decode_selected(&mut self) {
@@ -392,7 +392,7 @@ impl DecodePanel {
                     self.decoded_content = text_editor::Content::with_text(&t);
                     self.decoded_text = Some(t);
                 }
-                Err(e) => self.error_msg = Some(e),
+                Err(e) => self.error_msg = Some(e.to_string()),
             }
         }
 
@@ -408,7 +408,7 @@ impl DecodePanel {
         }
     }
 
-    fn resolve_output_dir(&self) -> Result<PathBuf, String> {
+    fn resolve_output_dir(&self) -> file2qr_core::Result<PathBuf> {
         let downloads = std::env::var_os("HOME")
             .or_else(|| std::env::var_os("USERPROFILE"))
             .map(|home| PathBuf::from(home).join("Downloads"));

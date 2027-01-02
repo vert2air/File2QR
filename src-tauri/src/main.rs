@@ -4,8 +4,10 @@
     windows_subsystem = "windows"
 )]
 
+mod error;
 mod logic;
 
+use error::AppError;
 use file2qr_core::encode::{EcLevel, fragment::generate_qr_image};
 use file2qr_core::service::{self, OutputDir};
 use logic::{Analysis, DecodeOutcome};
@@ -44,8 +46,8 @@ struct LevelInfo {
 /// 時間のかかる処理を専用スレッドで実行し、非同期ランタイムを塞がない
 async fn blocking<T: Send + 'static>(
     task: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(task).await.map_err(|e| e.to_string())
+) -> Result<T, AppError> {
+    Ok(tauri::async_runtime::spawn_blocking(task).await?)
 }
 
 #[tauri::command]
@@ -65,7 +67,7 @@ async fn generate(
     text: Option<String>,
     compress: bool,
     ec_level: String,
-) -> Result<(), String> {
+) -> Result<(), AppError> {
     let ec_level = logic::parse_level(&ec_level)?;
     let fragments = blocking(move || {
         service::make_fragments(
@@ -77,13 +79,14 @@ async fn generate(
     })
     .await??;
     {
-        let mut current = state.0.lock().map_err(|e| e.to_string())?;
+        let mut current =
+            state.0.lock().map_err(|_| AppError::StatePoisoned)?;
         let id = current.as_ref().map_or(1, |s| s.id + 1);
         *current = Some(QrSet { id, fragments, ec_level });
     }
     if let Some(window) = app.get_webview_window("qr") {
-        window.emit("qr-updated", ()).map_err(|e| e.to_string())?;
-        window.set_focus().map_err(|e| e.to_string())?;
+        window.emit("qr-updated", ())?;
+        window.set_focus()?;
     } else {
         WebviewWindowBuilder::new(
             &app,
@@ -92,18 +95,17 @@ async fn generate(
         )
         .title("File2QR - QRコード表示")
         .inner_size(1100.0, 850.0)
-        .build()
-        .map_err(|e| e.to_string())?;
+        .build()?;
     }
     Ok(())
 }
 
 #[tauri::command]
-fn qr_info(state: State<'_, Generated>) -> Result<QrInfo, String> {
+fn qr_info(state: State<'_, Generated>) -> Result<QrInfo, AppError> {
     // 番号と件数だけを読み、フラグメントは複製しない
     let (id, total) = {
-        let guard = state.0.lock().map_err(|e| e.to_string())?;
-        let set = guard.as_ref().ok_or("QRコードがありません")?;
+        let guard = state.0.lock().map_err(|_| AppError::StatePoisoned)?;
+        let set = guard.as_ref().ok_or(AppError::NoQrCode)?;
         (set.id, set.fragments.len())
     };
     let default_scale = std::env::var("FILE2QR_SCALE")
@@ -120,11 +122,12 @@ async fn qr_image(
     state: State<'_, Generated>,
     index: usize,
     scale: u32,
-) -> Result<Response, String> {
+) -> Result<Response, AppError> {
     let (fragment, ec_level) = {
-        let guard = state.0.lock().map_err(|e| e.to_string())?;
-        let set = guard.as_ref().ok_or("QRコードがありません")?;
-        let fragment = set.fragments.get(index).ok_or("範囲外の番号です")?;
+        let guard = state.0.lock().map_err(|_| AppError::StatePoisoned)?;
+        let set = guard.as_ref().ok_or(AppError::NoQrCode)?;
+        let fragment =
+            set.fragments.get(index).ok_or(AppError::IndexOutOfRange)?;
         (fragment.clone(), set.ec_level)
     };
     let png =
@@ -136,12 +139,11 @@ fn render_png(
     fragment: &str,
     ec_level: EcLevel,
     scale: u32,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, AppError> {
     // 拡大率 8 × DPI 400% を上限とする
     let img = generate_qr_image(fragment, ec_level, scale.clamp(1, 32))?;
     let mut png = std::io::Cursor::new(Vec::new());
-    img.write_to(&mut png, image::ImageFormat::Png)
-        .map_err(|e| e.to_string())?;
+    img.write_to(&mut png, image::ImageFormat::Png)?;
     Ok(png.into_inner())
 }
 
@@ -167,7 +169,7 @@ async fn pick_folder(app: AppHandle) -> Option<String> {
 }
 
 #[tauri::command]
-async fn analyze(files: Vec<String>) -> Result<Analysis, String> {
+async fn analyze(files: Vec<String>) -> Result<Analysis, AppError> {
     blocking(move || logic::analyze(&files)).await
 }
 
@@ -175,7 +177,7 @@ fn output_path(
     app: &AppHandle,
     output: &OutputDir,
     files: &[String],
-) -> Result<PathBuf, String> {
+) -> Result<PathBuf, AppError> {
     let dir = output.resolve(files, app.path().download_dir().ok())?;
     Ok(if dir.as_os_str().is_empty() { PathBuf::from(".") } else { dir })
 }
@@ -186,7 +188,7 @@ async fn decode(
     files: Vec<String>,
     hashes: Vec<String>,
     output: OutputDir,
-) -> Result<DecodeOutcome, String> {
+) -> Result<DecodeOutcome, AppError> {
     let dir = output_path(&app, &output, &files)?;
     blocking(move || logic::decode_selected(&files, &hashes, &dir)).await
 }
@@ -196,7 +198,7 @@ fn open_folder(
     app: AppHandle,
     files: Vec<String>,
     output: OutputDir,
-) -> Result<(), String> {
+) -> Result<(), AppError> {
     let dir = output_path(&app, &output, &files)?;
     let program = if cfg!(target_os = "windows") {
         "explorer"
@@ -209,7 +211,7 @@ fn open_folder(
         .arg(dir)
         .spawn()
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(AppError::OpenFolder)
 }
 
 fn main() {

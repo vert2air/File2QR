@@ -3,6 +3,7 @@
 pub use crate::decode::safe_file_name;
 use crate::decode::{self, HashEntry};
 use crate::encode::{self, EcLevel, EncodeInput};
+use crate::error::{Error, Result};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -15,14 +16,14 @@ pub fn make_fragments(
     text: Option<&str>,
     compress: bool,
     ec_level: EcLevel,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<String>> {
     let (data, filename) = match (file_path, text) {
         (Some(path), _) => {
             if path.trim().is_empty() {
-                return Err("ファイルパスを指定してください".to_string());
+                return Err(Error::EmptyFilePath);
             }
             let data = std::fs::read(path)
-                .map_err(|e| format!("ファイル読み込みエラー: {}", e))?;
+                .map_err(|source| Error::ReadFile { path: None, source })?;
             let name = Path::new(path)
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
@@ -32,23 +33,23 @@ pub fn make_fragments(
         (None, Some(text)) if !text.trim().is_empty() => {
             (text.as_bytes().to_vec(), DIRECT_TEXT.to_string())
         }
-        _ => return Err("テキストを入力してください".to_string()),
+        _ => return Err(Error::EmptyText),
     };
     let input = EncodeInput { data, filename, compress, ec_level };
     Ok(encode::encode(input)?.fragments)
 }
 
-/// 入力ファイル群を解析する。読めないファイルはエラー文言を返して読み飛ばす
+/// 入力ファイル群を解析する。読めないファイルはエラーを返して読み飛ばす
 pub fn load_entries(
     files: &[String],
-) -> (HashMap<String, HashEntry>, Vec<String>) {
+) -> (HashMap<String, HashEntry>, Vec<Error>) {
     let mut lines = Vec::new();
     let mut errors = Vec::new();
     for path in files {
         match std::fs::read_to_string(path) {
             Ok(s) => lines.extend(s.lines().map(str::to_string)),
-            Err(e) => errors
-                .push(format!("ファイル読み込みエラー ({}): {}", path, e)),
+            Err(source) => errors
+                .push(Error::ReadFile { path: Some(path.clone()), source }),
         }
     }
     let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
@@ -80,7 +81,7 @@ impl OutputDir {
         &self,
         files: &[String],
         downloads: Option<PathBuf>,
-    ) -> Result<PathBuf, String> {
+    ) -> Result<PathBuf> {
         Ok(match self {
             OutputDir::SameAsInput => files
                 .first()
@@ -88,11 +89,11 @@ impl OutputDir {
                 .map(Path::to_path_buf)
                 .unwrap_or_default(),
             OutputDir::Downloads => {
-                downloads.ok_or("Downloadsディレクトリが見つかりません")?
+                downloads.ok_or(Error::DownloadsNotFound)?
             }
             OutputDir::CurrentDir => PathBuf::new(),
             OutputDir::Custom(d) if d.trim().is_empty() => {
-                return Err("出力ディレクトリを指定してください".to_string());
+                return Err(Error::EmptyOutputDir);
             }
             OutputDir::Custom(d) => PathBuf::from(d),
         })
@@ -107,20 +108,23 @@ pub enum Restored {
 }
 
 /// 1件を復元する。ファイルは `out_dir` の直下に書き込む
-pub fn restore(entry: &HashEntry, out_dir: &Path) -> Result<Restored, String> {
-    let error = |e: &str| format!("復元エラー ({}): {}", entry.hash, e);
-    let meta = entry.meta.as_ref().ok_or_else(|| error("QRコード数が不明"))?;
-    let data = decode::reconstruct(entry).map_err(|e| error(&e))?;
+pub fn restore(entry: &HashEntry, out_dir: &Path) -> Result<Restored> {
+    let in_restore =
+        |e| Error::Restore { hash: entry.hash.clone(), source: Box::new(e) };
+    let meta = entry
+        .meta
+        .as_ref()
+        .ok_or_else(|| in_restore(Error::UnknownQrCount))?;
+    let data = decode::reconstruct(entry).map_err(in_restore)?;
     let name = meta.filename.as_str();
     if name == DIRECT_TEXT {
         return String::from_utf8(data)
             .map(Restored::Text)
-            .map_err(|e| format!("UTF-8変換エラー: {}", e));
+            .map_err(Error::Utf8);
     }
     let path = out_dir.join(safe_file_name(name)?);
-    std::fs::write(&path, data).map_err(|e| {
-        format!("ファイル書き込みエラー ({}): {}", path.display(), e)
-    })?;
+    std::fs::write(&path, data)
+        .map_err(|source| Error::WriteFile { path: path.clone(), source })?;
     Ok(Restored::File(path))
 }
 
@@ -172,6 +176,9 @@ mod tests {
         let files = vec!["frags.txt".to_string()];
         let dir = OutputDir::SameAsInput.resolve(&files, None).unwrap();
         assert_eq!(dir.join("a"), PathBuf::from("a"));
-        assert!(OutputDir::Custom(" ".into()).resolve(&files, None).is_err());
+        assert!(matches!(
+            OutputDir::Custom(" ".into()).resolve(&files, None),
+            Err(Error::EmptyOutputDir)
+        ));
     }
 }
