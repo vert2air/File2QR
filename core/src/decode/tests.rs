@@ -1,6 +1,6 @@
 #[cfg(test)]
 mod tests {
-    use crate::decode::{extract_meta, parse_lines};
+    use crate::decode::{Meta, extract_meta, parse_lines};
 
     #[test]
     fn test_parse_fragment_line_valid() {
@@ -26,9 +26,9 @@ mod tests {
         assert_eq!(entries.len(), 1);
 
         let entry = entries.get("12345678").unwrap();
-        assert_eq!(entry.qr_num, Some(3));
+        assert_eq!(entry.meta.as_ref().unwrap().qr_num, 3);
         assert_eq!(entry.fragments.len(), 3);
-        assert_eq!(entry.filename.as_ref().unwrap(), "test.txt");
+        assert_eq!(entry.meta.as_ref().unwrap().filename, "test.txt");
     }
 
     #[test]
@@ -97,7 +97,9 @@ mod tests {
     #[test]
     fn test_extract_meta() {
         let chunk = "003:example.txt::YWJj";
-        if let Some((qr_num, filename, compressed)) = extract_meta(chunk) {
+        if let Some(Meta { qr_num, filename, compressed }) =
+            extract_meta(chunk)
+        {
             assert_eq!(qr_num, 3);
             assert_eq!(filename, "example.txt");
             assert_eq!(compressed, false);
@@ -107,7 +109,7 @@ mod tests {
 
         // 圧縮フラグありのケース
         let chunk_compressed = "005:test.bin:xv:YWJj";
-        if let Some((qr_num, filename, compressed)) =
+        if let Some(Meta { qr_num, filename, compressed }) =
             extract_meta(chunk_compressed)
         {
             assert_eq!(qr_num, 5);
@@ -122,7 +124,7 @@ mod tests {
     fn test_extract_meta_with_special_chars() {
         // パーセントエンコードされたファイル名
         let chunk = "001:test%20file.txt::data";
-        if let Some((_, filename, _)) = extract_meta(chunk) {
+        if let Some(Meta { filename, .. }) = extract_meta(chunk) {
             assert_eq!(filename, "test file.txt");
         } else {
             panic!("extract_meta should decode percent-encoded filename");
@@ -146,11 +148,11 @@ mod tests {
         assert!(entries.contains_key("22222222"));
 
         let entry1 = entries.get("11111111").unwrap();
-        assert_eq!(entry1.filename.as_ref().unwrap(), "file1.txt");
+        assert_eq!(entry1.meta.as_ref().unwrap().filename, "file1.txt");
         assert!(entry1.is_complete());
 
         let entry2 = entries.get("22222222").unwrap();
-        assert_eq!(entry2.filename.as_ref().unwrap(), "file2.txt");
+        assert_eq!(entry2.meta.as_ref().unwrap().filename, "file2.txt");
         assert!(entry2.is_complete());
     }
 
@@ -167,7 +169,7 @@ mod tests {
         let entry = entries.get("aaaabbbb").unwrap();
 
         assert!(entry.is_complete());
-        assert_eq!(entry.qr_num, Some(3));
+        assert_eq!(entry.meta.as_ref().unwrap().qr_num, 3);
         assert_eq!(entry.fragments.get(&1).unwrap(), "003:file.txt::data1");
         assert_eq!(entry.fragments.get(&2).unwrap(), "data2");
         assert_eq!(entry.fragments.get(&3).unwrap(), "data3");

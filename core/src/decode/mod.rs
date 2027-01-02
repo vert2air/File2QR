@@ -14,38 +14,41 @@ pub struct ParsedFragment {
     pub chunk: String,
 }
 
+/// 1番目のQRコードに書かれているメタ情報
+#[derive(Debug, Clone)]
+pub struct Meta {
+    pub qr_num: usize,
+    pub filename: String,
+    pub compressed: bool,
+}
+
 /// hash値ごとに集約したデータ
 #[derive(Debug, Clone)]
 pub struct HashEntry {
     pub hash: String,
-    pub qr_num: Option<usize>,
-    pub filename: Option<String>,
-    pub compressed: Option<bool>,
+    /// 1番目のQRコードを読むまでは `None`
+    pub meta: Option<Meta>,
     pub fragments: HashMap<usize, String>,
 }
 
 impl HashEntry {
     pub fn new(hash: &str) -> Self {
-        Self {
-            hash: hash.to_string(),
-            qr_num: None,
-            filename: None,
-            compressed: None,
-            fragments: HashMap::new(),
-        }
+        Self { hash: hash.to_string(), meta: None, fragments: HashMap::new() }
     }
 
     /// 不足しているフラグメントの番号を返す（1オリジン）
     pub fn missing_indices(&self) -> Vec<usize> {
-        if let Some(total) = self.qr_num {
-            (1..=total).filter(|i| !self.fragments.contains_key(i)).collect()
+        if let Some(meta) = &self.meta {
+            (1..=meta.qr_num)
+                .filter(|i| !self.fragments.contains_key(i))
+                .collect()
         } else {
             vec![]
         }
     }
 
     pub fn is_complete(&self) -> bool {
-        self.qr_num.is_some() && self.missing_indices().is_empty()
+        self.meta.is_some() && self.missing_indices().is_empty()
     }
 }
 
@@ -61,12 +64,9 @@ pub fn parse_lines(lines: &[&str]) -> HashMap<String, HashEntry> {
 
             // 1番目のフラグメント（1オリジン）からメタ情報を抽出
             if frag.index == 1
-                && let Some((qr_num, filename, compressed)) =
-                    extract_meta(&frag.chunk)
+                && let Some(meta) = extract_meta(&frag.chunk)
             {
-                entry.qr_num = Some(qr_num);
-                entry.filename = Some(filename);
-                entry.compressed = Some(compressed);
+                entry.meta = Some(meta);
             }
 
             entry.fragments.insert(frag.index, frag.chunk);
@@ -125,7 +125,7 @@ fn parse_fragment_line(line: &str) -> Option<ParsedFragment> {
 }
 
 /// 1番目（0始まり）のchunkからメタ情報を抽出
-fn extract_meta(chunk: &str) -> Option<(usize, String, bool)> {
+fn extract_meta(chunk: &str) -> Option<Meta> {
     let parts: Vec<&str> = chunk.splitn(4, ':').collect();
     if parts.len() < 4 {
         return None;
@@ -136,15 +136,15 @@ fn extract_meta(chunk: &str) -> Option<(usize, String, bool)> {
     let filename =
         percent_decode_str(filename_enc).decode_utf8().ok()?.to_string();
     let compressed = comp_flag == "xv";
-    Some((qr_num, filename, compressed))
+    Some(Meta { qr_num, filename, compressed })
 }
 
 /// 完全なHashEntryからデータを復元
 pub fn reconstruct(entry: &HashEntry) -> Result<Vec<u8>, String> {
-    let qr_num = entry.qr_num.ok_or("QRコード数が不明")?;
+    let meta = entry.meta.as_ref().ok_or("QRコード数が不明")?;
 
     let mut qr_data = String::new();
-    for i in 1..=qr_num {
+    for i in 1..=meta.qr_num {
         let chunk = entry
             .fragments
             .get(&i)
@@ -173,11 +173,7 @@ pub fn reconstruct(entry: &HashEntry) -> Result<Vec<u8>, String> {
         .decode(b64)
         .map_err(|e| format!("Base64デコードエラー: {}", e))?;
 
-    if entry.compressed == Some(true) {
-        decompress_xz(&decoded)
-    } else {
-        Ok(decoded)
-    }
+    if meta.compressed { decompress_xz(&decoded) } else { Ok(decoded) }
 }
 
 /// QR データ中のファイル名は外部入力なので、出力先の外に書けないようにする

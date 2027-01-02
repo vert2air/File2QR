@@ -31,7 +31,7 @@ mod tests {
         let entry = entries.values().next().unwrap();
         assert!(entry.is_complete(), "entry should be complete");
         assert_eq!(
-            entry.filename.as_ref().unwrap(),
+            entry.meta.as_ref().unwrap().filename,
             filename,
             "filename mismatch"
         );
@@ -66,7 +66,7 @@ mod tests {
         let entry = entries.values().next().unwrap();
 
         assert_eq!(
-            entry.compressed,
+            entry.meta.as_ref().map(|m| m.compressed),
             Some(true),
             "should be marked as compressed"
         );
@@ -160,7 +160,7 @@ mod tests {
         let entry = entries.values().next().unwrap();
 
         assert_eq!(
-            entry.filename.as_ref().unwrap(),
+            entry.meta.as_ref().unwrap().filename,
             filename,
             "special filename should be preserved"
         );

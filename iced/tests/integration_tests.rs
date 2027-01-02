@@ -71,7 +71,7 @@ fn test_roundtrip_compressed() {
     let entries = decode::parse_lines(&lines);
     let entry = entries.values().next().expect("no entry");
 
-    assert_eq!(entry.compressed, Some(true));
+    assert!(entry.meta.as_ref().unwrap().compressed);
     let decoded = decode::reconstruct(entry).expect("reconstruct failed");
     assert_eq!(decoded, data);
 }
@@ -144,7 +144,7 @@ fn test_roundtrip_direct_text_filename() {
     let entries = decode::parse_lines(&lines);
     let entry = entries.values().next().expect("no entry");
 
-    assert_eq!(entry.filename.as_deref(), Some("(direct_text)"));
+    assert_eq!(entry.meta.as_ref().unwrap().filename, "(direct_text)");
     let decoded = decode::reconstruct(entry).expect("reconstruct failed");
     assert_eq!(decoded, data);
 }
@@ -167,7 +167,7 @@ fn test_roundtrip_special_chars_in_filename() {
     let entries = decode::parse_lines(&lines);
     let entry = entries.values().next().expect("no entry");
 
-    assert_eq!(entry.filename.as_deref(), Some(filename));
+    assert_eq!(entry.meta.as_ref().unwrap().filename, filename);
     let decoded = decode::reconstruct(entry).expect("reconstruct failed");
     assert_eq!(decoded, data);
 }

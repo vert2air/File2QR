@@ -34,8 +34,8 @@ pub fn analyze(files: &[String]) -> Analysis {
         .values()
         .map(|e| EntryView {
             hash: e.hash.clone(),
-            filename: e.filename.clone(),
-            compressed: e.compressed,
+            filename: e.meta.as_ref().map(|m| m.filename.clone()),
+            compressed: e.meta.as_ref().map(|m| m.compressed),
             missing: e.missing_indices(),
             complete: e.is_complete(),
         })

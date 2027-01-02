@@ -315,9 +315,9 @@ impl DecodePanel {
             iced::widget::checkbox("", false).into()
         };
 
-        let fname =
-            entry.filename.clone().unwrap_or_else(|| "(unknown)".to_string());
-        let compress_str = match entry.compressed {
+        let meta = entry.meta.as_ref();
+        let fname = meta.map_or("(unknown)", |m| m.filename.as_str());
+        let compress_str = match meta.map(|m| m.compressed) {
             Some(true) => "ON",
             Some(false) => "OFF",
             None => "--",

@@ -108,9 +108,10 @@ pub enum Restored {
 
 /// 1件を復元する。ファイルは `out_dir` の直下に書き込む
 pub fn restore(entry: &HashEntry, out_dir: &Path) -> Result<Restored, String> {
-    let data = decode::reconstruct(entry)
-        .map_err(|e| format!("復元エラー ({}): {}", entry.hash, e))?;
-    let name = entry.filename.as_deref().unwrap_or("output");
+    let error = |e: &str| format!("復元エラー ({}): {}", entry.hash, e);
+    let meta = entry.meta.as_ref().ok_or_else(|| error("QRコード数が不明"))?;
+    let data = decode::reconstruct(entry).map_err(|e| error(&e))?;
+    let name = meta.filename.as_str();
     if name == DIRECT_TEXT {
         return String::from_utf8(data)
             .map(Restored::Text)
