@@ -73,3 +73,136 @@ pub fn decode_selected(
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "file2qr-tauri-{}-{}",
+            std::process::id(),
+            name
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// フラグメントを1行ずつ書いた入力ファイルを作る
+    fn write_input(dir: &Path, fragments: &[String]) -> Vec<String> {
+        let path = dir.join("input.txt");
+        std::fs::write(&path, fragments.join("\n")).unwrap();
+        vec![path.to_string_lossy().into_owned()]
+    }
+
+    fn text_fragments(text: &str) -> Vec<String> {
+        service::make_fragments(None, Some(text), false, EcLevel::L).unwrap()
+    }
+
+    #[test]
+    fn parse_level_accepts_every_label() {
+        for level in EcLevel::all() {
+            let parsed = parse_level(level.label()).unwrap();
+            assert_eq!(parsed.label(), level.label());
+        }
+        assert!(parse_level("X").is_err());
+    }
+
+    #[test]
+    fn analyze_reports_complete_entry() {
+        let dir = temp_dir("complete");
+        let files = write_input(&dir, &text_fragments("hello"));
+
+        let analysis = analyze(&files);
+
+        assert!(analysis.errors.is_empty());
+        assert_eq!(analysis.entries.len(), 1);
+        let entry = &analysis.entries[0];
+        assert!(entry.complete);
+        assert!(entry.missing.is_empty());
+        assert_eq!(entry.filename.as_deref(), Some(service::DIRECT_TEXT));
+        assert_eq!(entry.compressed, Some(false));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn analyze_reports_missing_fragment() {
+        let dir = temp_dir("missing");
+        let mut fragments = text_fragments(&"a".repeat(10_000));
+        let total = fragments.len();
+        assert!(total > 1);
+        fragments.pop();
+        let files = write_input(&dir, &fragments);
+
+        let analysis = analyze(&files);
+
+        assert!(!analysis.entries[0].complete);
+        assert_eq!(analysis.entries[0].missing, vec![total]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn analyze_reports_unreadable_file() {
+        let dir = temp_dir("unreadable");
+        let files = vec![dir.join("none.txt").to_string_lossy().into_owned()];
+
+        let analysis = analyze(&files);
+
+        assert!(analysis.entries.is_empty());
+        assert_eq!(analysis.errors.len(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn decode_selected_returns_text() {
+        let dir = temp_dir("text");
+        let files = write_input(&dir, &text_fragments("こんにちは"));
+        let hash = analyze(&files).entries[0].hash.clone();
+
+        let outcome = decode_selected(&files, &[hash], &dir);
+
+        assert!(outcome.errors.is_empty());
+        assert_eq!(outcome.saved, 0);
+        assert_eq!(outcome.texts, vec!["こんにちは".to_string()]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn decode_selected_saves_file() {
+        let dir = temp_dir("file");
+        let source = dir.join("data.bin");
+        let data: Vec<u8> = (0..=255).collect();
+        std::fs::write(&source, &data).unwrap();
+        let fragments = service::make_fragments(
+            Some(&source.to_string_lossy()),
+            None,
+            true,
+            EcLevel::L,
+        )
+        .unwrap();
+        let files = write_input(&dir, &fragments);
+        let hash = analyze(&files).entries[0].hash.clone();
+        let out_dir = dir.join("out");
+        std::fs::create_dir_all(&out_dir).unwrap();
+
+        let outcome = decode_selected(&files, &[hash], &out_dir);
+
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        assert_eq!(outcome.saved, 1);
+        assert_eq!(std::fs::read(out_dir.join("data.bin")).unwrap(), data);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn decode_selected_reports_unknown_hash() {
+        let dir = temp_dir("unknown");
+        let files = write_input(&dir, &text_fragments("hello"));
+
+        let outcome = decode_selected(&files, &["00000000".to_string()], &dir);
+
+        assert_eq!(outcome.saved, 0);
+        assert_eq!(outcome.errors.len(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
