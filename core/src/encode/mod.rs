@@ -6,6 +6,7 @@ mod tests;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use sha2::{Digest, Sha256};
+use std::borrow::Cow;
 
 /// エラー訂正レベル
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -73,10 +74,10 @@ pub struct EncodeResult {
 /// メインエンコード処理
 pub fn encode(input: EncodeInput) -> Result<EncodeResult, String> {
     // 1. 圧縮
-    let data = if input.compress {
-        compress_xz(&input.data)?
+    let data: Cow<[u8]> = if input.compress {
+        Cow::Owned(compress_xz(&input.data)?)
     } else {
-        input.data.clone()
+        Cow::Borrowed(&input.data)
     };
 
     // 2. Base64変換
