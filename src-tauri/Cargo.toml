@@ -7,6 +7,10 @@ edition = "2024"
 name = "File2QR-tauri"
 path = "src/main.rs"
 
+[features]
+# 配布用ビルドで指定する
+custom-protocol = ["tauri/custom-protocol"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

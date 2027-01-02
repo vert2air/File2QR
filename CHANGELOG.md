@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tauri 版の GUI (`src-tauri/`, `ui/`)。QRコードは別ウィンドウに表示
 
 ### Changed
+- GitHub リリースで配布するのを Tauri 版に変更。Windows は exe 1個を zip にしたもの
 - ソースを `core/`、`iced/`、`src-tauri/` の3クレートに分割
 
 ## [0.4.3] - 2027-01-02

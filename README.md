@@ -58,6 +58,7 @@ cargo run -p file2qr-tauri --release
 - Windows では MSVC ツールチェーンと WebView2 が必要
 - Linux では `libwebkit2gtk-4.1-dev` などが必要
 - `cargo run` は従来どおり iced 版を起動
+- 配布用ビルド: `cargo build -p file2qr-tauri --release --features custom-protocol`
 
 ## 環境変数
 
