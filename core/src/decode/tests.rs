@@ -206,3 +206,19 @@ fn test_parse_lines_with_noise() {
     assert_eq!(entry.fragments.len(), 2);
     assert!(entry.is_complete());
 }
+
+#[test]
+fn extract_meta_rejects_out_of_range_qr_num() {
+    for qr_num in ["0", "1000", "999999999999"] {
+        assert!(extract_meta(&format!("{qr_num}:a.txt::YQ==")).is_none());
+    }
+    assert!(extract_meta("999:a.txt::YQ==").is_some());
+}
+
+#[test]
+fn huge_qr_num_does_not_create_missing_list() {
+    let entries = parse_lines(&["0011aabb:001:999999999999:a::YQ=="]);
+    let entry = entries.values().next().unwrap();
+    assert!(!entry.is_complete());
+    assert!(entry.missing_indices().is_empty());
+}

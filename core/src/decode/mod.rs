@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod tests;
 
+use crate::encode::MAX_FRAGMENTS;
 use crate::error::{Error, Result};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use percent_encoding::percent_decode_str;
@@ -131,7 +132,11 @@ fn extract_meta(chunk: &str) -> Option<Meta> {
     if parts.len() < 4 {
         return None;
     }
+    // 総数は外部入力なので、範囲外の値は不正として捨てる
     let qr_num: usize = parts[0].parse().ok()?;
+    if !(1..=MAX_FRAGMENTS).contains(&qr_num) {
+        return None;
+    }
     let filename_enc = parts[1];
     let comp_flag = parts[2];
     let filename =
