@@ -18,7 +18,6 @@ use tauri_plugin_dialog::DialogExt;
 #[derive(Default)]
 struct Generated(Mutex<Option<QrSet>>);
 
-#[derive(Clone)]
 struct QrSet {
     id: u64,
     fragments: Vec<String>,
@@ -85,24 +84,20 @@ async fn generate(
     Ok(())
 }
 
-fn current_set(state: &State<'_, Generated>) -> Result<QrSet, String> {
-    state
-        .0
-        .lock()
-        .map_err(|e| e.to_string())?
-        .clone()
-        .ok_or_else(|| "QRコードがありません".to_string())
-}
-
 #[tauri::command]
 fn qr_info(state: State<'_, Generated>) -> Result<QrInfo, String> {
-    let set = current_set(&state)?;
+    // 番号と件数だけを読み、フラグメントは複製しない
+    let (id, total) = {
+        let guard = state.0.lock().map_err(|e| e.to_string())?;
+        let set = guard.as_ref().ok_or("QRコードがありません")?;
+        (set.id, set.fragments.len())
+    };
     let default_scale = std::env::var("FILE2QR_SCALE")
         .ok()
         .and_then(|s| s.parse::<u32>().ok())
         .unwrap_or(2)
         .clamp(1, 8);
-    Ok(QrInfo { id: set.id, total: set.fragments.len(), default_scale })
+    Ok(QrInfo { id, total, default_scale })
 }
 
 /// index 番目の QR コードを PNG の data URL で返す
