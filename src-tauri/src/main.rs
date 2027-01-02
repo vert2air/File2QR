@@ -37,6 +37,13 @@ struct LevelInfo {
     max_bytes: usize,
 }
 
+/// 時間のかかる処理を専用スレッドで実行し、非同期ランタイムを塞がない
+async fn blocking<T: Send + 'static>(
+    task: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(task).await.map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn ec_levels() -> Vec<LevelInfo> {
     EcLevel::all()
@@ -56,12 +63,15 @@ async fn generate(
     ec_level: String,
 ) -> Result<(), String> {
     let ec_level = logic::parse_level(&ec_level)?;
-    let fragments = service::make_fragments(
-        file_path.as_deref(),
-        text.as_deref(),
-        compress,
-        ec_level,
-    )?;
+    let fragments = blocking(move || {
+        service::make_fragments(
+            file_path.as_deref(),
+            text.as_deref(),
+            compress,
+            ec_level,
+        )
+    })
+    .await??;
     {
         let mut current = state.0.lock().map_err(|e| e.to_string())?;
         let id = current.as_ref().map_or(1, |s| s.id + 1);
@@ -113,12 +123,22 @@ async fn qr_image(
         let fragment = set.fragments.get(index).ok_or("範囲外の番号です")?;
         (fragment.clone(), set.ec_level)
     };
+    let png =
+        blocking(move || render_png(&fragment, ec_level, scale)).await??;
+    Ok(format!("data:image/png;base64,{}", STANDARD.encode(png)))
+}
+
+fn render_png(
+    fragment: &str,
+    ec_level: EcLevel,
+    scale: u32,
+) -> Result<Vec<u8>, String> {
     // 拡大率 8 × DPI 400% を上限とする
-    let img = generate_qr_image(&fragment, ec_level, scale.clamp(1, 32))?;
+    let img = generate_qr_image(fragment, ec_level, scale.clamp(1, 32))?;
     let mut png = std::io::Cursor::new(Vec::new());
     img.write_to(&mut png, image::ImageFormat::Png)
         .map_err(|e| e.to_string())?;
-    Ok(format!("data:image/png;base64,{}", STANDARD.encode(png.into_inner())))
+    Ok(png.into_inner())
 }
 
 #[tauri::command]
@@ -143,8 +163,8 @@ async fn pick_folder(app: AppHandle) -> Option<String> {
 }
 
 #[tauri::command]
-async fn analyze(files: Vec<String>) -> Analysis {
-    logic::analyze(&files)
+async fn analyze(files: Vec<String>) -> Result<Analysis, String> {
+    blocking(move || logic::analyze(&files)).await
 }
 
 fn output_path(
@@ -164,7 +184,7 @@ async fn decode(
     output: OutputDir,
 ) -> Result<DecodeOutcome, String> {
     let dir = output_path(&app, &output, &files)?;
-    Ok(logic::decode_selected(&files, &hashes, &dir))
+    blocking(move || logic::decode_selected(&files, &hashes, &dir)).await
 }
 
 #[tauri::command]
