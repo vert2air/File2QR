@@ -19,6 +19,8 @@ pub fn parse_level(s: &str) -> Result<EcLevel, AppError> {
 pub struct EntryView {
     pub hash: String,
     pub filename: Option<String>,
+    /// 画面表示用のファイル名 (紛らわしい文字は記号にする)
+    pub label: Option<String>,
     pub compressed: Option<bool>,
     pub missing: Vec<usize>,
     pub complete: bool,
@@ -37,6 +39,7 @@ pub fn analyze(files: &[String]) -> Analysis {
         .map(|e| EntryView {
             hash: e.hash.clone(),
             filename: e.meta.as_ref().map(|m| m.filename.clone()),
+            label: e.meta.as_ref().map(|m| service::display_name(&m.filename)),
             compressed: e.meta.as_ref().map(|m| m.compressed),
             missing: e.missing_indices(),
             complete: e.is_complete(),
@@ -50,6 +53,8 @@ pub fn analyze(files: &[String]) -> Analysis {
 #[derive(Debug, Default, Serialize)]
 pub struct DecodeOutcome {
     pub saved: usize,
+    /// ファイル名の問題で名前を変えたもの ("元の名前 → 保存名")
+    pub changed: Vec<String>,
     /// 別名で保存したファイル名
     pub renamed: Vec<String>,
     /// 上書きしたファイル名
@@ -78,15 +83,18 @@ pub fn decode_selected(
                 Ok(service::restore(entry, out_dir, options, &mut written)?)
             });
         match result {
-            Ok(Restored::File { path, saved }) => {
+            Ok(Restored::File { path, saved, changed_from }) => {
                 out.saved += 1;
-                let list = match saved {
-                    Saved::Created => continue,
-                    Saved::Renamed => &mut out.renamed,
-                    Saved::Overwritten => &mut out.overwritten,
-                };
-                if let Some(name) = path.file_name() {
-                    list.push(name.to_string_lossy().into_owned());
+                let name = path.file_name().map_or_else(String::new, |n| {
+                    service::display_name(&n.to_string_lossy())
+                });
+                if let Some(original) = changed_from {
+                    out.changed.push(format!("「{original}」→「{name}」"));
+                }
+                match saved {
+                    Saved::Created => {}
+                    Saved::Renamed => out.renamed.push(name),
+                    Saved::Overwritten => out.overwritten.push(name),
                 }
             }
             Ok(Restored::Text(t)) => out.texts.push(t),

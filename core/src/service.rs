@@ -3,8 +3,10 @@
 use crate::decode::{self, HashEntry};
 use crate::encode::{self, EcLevel, EncodeInput};
 use crate::error::{Error, Result};
-use crate::filename::{check_file_name, name_problems};
-pub use crate::filename::{safe_file_name, unsafe_name_help};
+pub use crate::filename::{
+    NameHelp, RestoreOptions, display_name, name_help, safe_file_name,
+};
+use crate::filename::{name_problems, target_file_name};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::io::{ErrorKind, Write};
@@ -115,17 +117,13 @@ pub enum Saved {
 /// 復元結果
 #[derive(Debug)]
 pub enum Restored {
-    File { path: PathBuf, saved: Saved },
+    File {
+        path: PathBuf,
+        saved: Saved,
+        /// ファイル名の問題で別の名前にしたときの、元の名前 (表示用)
+        changed_from: Option<String>,
+    },
     Text(String),
-}
-
-/// 復元のしかた。既定はどちらも無効
-#[derive(Debug, Clone, Copy, Default)]
-pub struct RestoreOptions {
-    /// 同名のファイルを上書きする (無効なら別名にする)
-    pub overwrite: bool,
-    /// Windows で特殊な扱いになる名前も、そのまま保存する
-    pub allow_unsafe_name: bool,
 }
 
 /// 1件を復元する。ファイルは `out_dir` の直下に書き込む。
@@ -150,7 +148,9 @@ pub fn restore(
             .map(Restored::Text)
             .map_err(Error::Utf8);
     }
-    let name = check_file_name(name, options.allow_unsafe_name)?;
+    let target = target_file_name(name, &entry.hash, options)?;
+    let changed_from = (target != name).then(|| display_name(name));
+    let name = target.as_str();
     // 特殊な名前は、OS に読み替えられない形のパスで書き込む
     let out_dir = if cfg!(windows) && !name_problems(name).is_empty() {
         verbatim(out_dir)?
@@ -166,7 +166,7 @@ pub fn restore(
     };
     // 大文字小文字の違いなどを吸収するため、正規化したパスで覚える
     written.extend(std::fs::canonicalize(&path));
-    Ok(Restored::File { path, saved })
+    Ok(Restored::File { path, saved, changed_from })
 }
 
 /// Windows では `\\?\` で始まるパスになり、名前がそのまま使われる
@@ -287,7 +287,7 @@ mod tests {
 
         for expected in ["data (1).bin", "data (2).bin"] {
             match restore_once(&frags, &dir, RestoreOptions::default()) {
-                Restored::File { path, saved } => {
+                Restored::File { path, saved, .. } => {
                     assert_eq!(saved, Saved::Renamed);
                     assert_eq!(path, dir.join(expected));
                     assert_eq!(std::fs::read(path).unwrap(), b"new");
@@ -318,7 +318,7 @@ mod tests {
             let options =
                 RestoreOptions { overwrite: true, ..Default::default() };
             match restore(&entry, &dir, options, &mut written).unwrap() {
-                Restored::File { path, saved } => {
+                Restored::File { path, saved, .. } => {
                     assert_eq!(saved, expected);
                     assert_eq!(path, dir.join(file));
                     assert_eq!(std::fs::read(path).unwrap(), b"new");
@@ -368,6 +368,34 @@ mod tests {
         }
         let verbatim = std::fs::canonicalize(&dir).unwrap();
         std::fs::remove_dir_all(verbatim).unwrap();
+    }
+
+    #[test]
+    fn restore_uses_fallback_name_for_broken_name() {
+        let dir = temp_dir("fallback");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // ファイル名が UTF-8 でなく、パスも含むデータ
+        let hash_data = "%2E%2E%2F%FF%2F::YWJj";
+        let hash = hex::encode(
+            &<sha2::Sha256 as sha2::Digest>::digest(hash_data)[..4],
+        );
+        let frags = vec![format!("{hash}:001:001:{hash_data}")];
+        let options = RestoreOptions {
+            strip_path: true,
+            fallback_name: true,
+            ..Default::default()
+        };
+
+        match restore_once(&frags, &dir, options) {
+            Restored::File { path, changed_from, .. } => {
+                assert_eq!(path, dir.join(format!("{hash}_contents.txt")));
+                assert_eq!(std::fs::read(path).unwrap(), b"abc");
+                assert_eq!(changed_from.unwrap(), "../\u{FFFD}/");
+            }
+            other => panic!("{other:?}"),
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -9,7 +9,7 @@ mod logic;
 
 use error::AppError;
 use file2qr_core::encode::{EcLevel, fragment::generate_qr_image};
-use file2qr_core::service::{self, OutputDir, RestoreOptions};
+use file2qr_core::service::{self, NameHelp, OutputDir, RestoreOptions};
 use logic::{Analysis, DecodeOutcome};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -188,19 +188,21 @@ async fn decode(
     files: Vec<String>,
     hashes: Vec<String>,
     output: OutputDir,
-    overwrite: bool,
-    allow_unsafe_name: bool,
+    options: RestoreOptions,
 ) -> Result<DecodeOutcome, AppError> {
-    let options = RestoreOptions { overwrite, allow_unsafe_name };
     let dir = output_path(&app, &output, &files)?;
     blocking(move || logic::decode_selected(&files, &hashes, &dir, options))
         .await
 }
 
-/// 「安全でない名前のまま保存する」の説明文
+/// ファイル名に関するチェックボックスの説明文。`selected` は (hash, ファイル名)
 #[tauri::command]
-fn name_help(names: Vec<String>) -> String {
-    service::unsafe_name_help(names.iter().map(String::as_str))
+fn name_help(
+    selected: Vec<(String, String)>,
+    options: RestoreOptions,
+) -> NameHelp {
+    let selected = selected.iter().map(|(h, n)| (h.as_str(), n.as_str()));
+    service::name_help(selected, options)
 }
 
 #[tauri::command]

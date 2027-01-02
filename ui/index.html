@@ -56,6 +56,8 @@
     </div>
     <p><label><input id="overwrite" type="checkbox" autocomplete="off"> 同名のファイルは上書きする</label></p>
     <p><label id="unsafe-label"><input id="allow-unsafe" type="checkbox" autocomplete="off"> 安全でない名前のまま保存する</label></p>
+    <p><label id="strip-label"><input id="strip-path" type="checkbox" autocomplete="off"> ファイル名のパスを取り除いて保存する</label></p>
+    <p><label id="fallback-label"><input id="fallback-name" type="checkbox" autocomplete="off"> 保存できない名前は &lt;hash値&gt;_contents.txt にする</label></p>
     <hr>
     <button id="run" disabled>💾 選択したデータを復元</button>
     <div class="row">

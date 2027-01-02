@@ -141,7 +141,7 @@ fn extract_meta(chunk: &str) -> Option<Meta> {
     let filename_enc = parts[1];
     let comp_flag = parts[2];
     let filename =
-        percent_decode_str(filename_enc).decode_utf8().ok()?.to_string();
+        percent_decode_str(filename_enc).decode_utf8_lossy().to_string();
     let compressed = comp_flag == "xv";
     Some(Meta { qr_num, filename, compressed })
 }

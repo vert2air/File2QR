@@ -91,9 +91,24 @@ function updateRunButton() {
 
 async function updateNameHelp() {
   const id = ++helpId;
-  const chosen = [...selected].map((hash) => names.get(hash)).filter(Boolean);
-  const help = await invoke("name_help", { names: chosen });
-  if (id === helpId) $("unsafe-label").title = help;
+  const chosen = [...selected].filter((hash) => names.get(hash) != null).map((hash) => [hash, names.get(hash)]);
+  const help = await invoke("name_help", { selected: chosen, options: options() });
+  if (id !== helpId) return;
+  $("unsafe-label").title = help.allow_unsafe_name;
+  $("strip-label").title = help.strip_path;
+  $("fallback-label").title = help.fallback_name;
+}
+
+function options() {
+  return {
+    overwrite: $("overwrite").checked,
+    allowUnsafeName: $("allow-unsafe").checked,
+    stripPath: $("strip-path").checked,
+    fallbackName: $("fallback-name").checked,
+  };
+}
+for (const id of ["allow-unsafe", "strip-path", "fallback-name"]) {
+  $(id).onchange = updateNameHelp;
 }
 
 let analysisId = 0;
@@ -129,7 +144,7 @@ async function refresh() {
         : el("div", { className: "warn" }, "⚠ 1番目のフラグメントが不足しています");
     return el("div", { className: "card" },
       el("label", {}, check, ` hash: ${e.hash}`),
-      el("div", {}, `ファイル名: ${e.filename ?? "(unknown)"}`),
+      el("div", {}, `ファイル名: ${e.label ?? "(unknown)"}`),
       el("div", {}, `xz圧縮: ${compressed}`),
       state);
   }));
@@ -168,9 +183,10 @@ $("run").onclick = async () => {
   clearResult();
   const args = { files: [...files], output: outputDir() };
   try {
-    const { saved, renamed, overwritten, texts, errors } = await invoke("decode", { ...args, hashes: [...selected], overwrite: $("overwrite").checked, allowUnsafeName: $("allow-unsafe").checked });
+    const { saved, changed, renamed, overwritten, texts, errors } = await invoke("decode", { ...args, hashes: [...selected], options: options() });
     const done = [];
     if (saved) done.push(`${saved}件のファイルを復元しました`);
+    if (changed.length) done.push(`名前を変えて保存: ${changed.join(", ")}`);
     if (renamed.length) done.push(`同名のファイルがあるため別名で保存: ${renamed.join(", ")}`);
     if (overwritten.length) done.push(`上書き: ${overwritten.join(", ")}`);
     if (texts.length) done.push("テキストを復元しました");

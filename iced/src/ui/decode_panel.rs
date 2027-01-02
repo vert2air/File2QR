@@ -1,5 +1,5 @@
 use crate::decode::HashEntry;
-use crate::service::{self, RestoreOptions, Restored, Saved};
+use crate::service::{self, NameHelp, RestoreOptions, Restored, Saved};
 use iced::widget::{
     button, checkbox, column, container, horizontal_rule, row, scrollable,
     text, text_editor, text_input, tooltip,
@@ -24,6 +24,8 @@ pub enum DecodeMessage {
     CustomDirPickRequested,
     OverwriteToggled(bool),
     AllowUnsafeNameToggled(bool),
+    StripPathToggled(bool),
+    FallbackNameToggled(bool),
     DecodePressed,
     OpenFolderPressed,
     TextEditorAction(text_editor::Action),
@@ -40,6 +42,10 @@ pub struct DecodePanel {
     pub overwrite: bool,
     /// 特殊な名前もそのまま保存するか (起動時は常にオフ)
     pub allow_unsafe_name: bool,
+    /// ファイル名のパスを取り除いて保存するか
+    pub strip_path: bool,
+    /// 保存できない名前を代わりの名前にするか
+    pub fallback_name: bool,
     pub decoded_text: Option<String>,
     pub status_msg: Option<String>,
     pub error_msg: Option<String>,
@@ -58,6 +64,8 @@ impl Default for DecodePanel {
             custom_dir: String::new(),
             overwrite: false,
             allow_unsafe_name: false,
+            strip_path: false,
+            fallback_name: false,
             decoded_text: None,
             status_msg: None,
             error_msg: None,
@@ -108,6 +116,12 @@ impl DecodePanel {
             }
             DecodeMessage::AllowUnsafeNameToggled(on) => {
                 self.allow_unsafe_name = on;
+            }
+            DecodeMessage::StripPathToggled(on) => {
+                self.strip_path = on;
+            }
+            DecodeMessage::FallbackNameToggled(on) => {
+                self.fallback_name = on;
             }
             DecodeMessage::DecodePressed => {
                 self.decode_selected();
@@ -183,6 +197,8 @@ impl DecodePanel {
 
             scrollable(column(cards).spacing(8)).height(220).into()
         };
+
+        let help = self.name_help();
 
         // ── 出力先ディレクトリ ──
         let output_radios = column![
@@ -300,16 +316,29 @@ impl DecodePanel {
             custom_dir_row,
             checkbox("同名のファイルは上書きする", self.overwrite)
                 .on_toggle(DecodeMessage::OverwriteToggled),
-            tooltip(
+            with_help(
                 checkbox(
                     "安全でない名前のまま保存する",
                     self.allow_unsafe_name
                 )
                 .on_toggle(DecodeMessage::AllowUnsafeNameToggled),
-                container(text(self.unsafe_name_help()).size(13))
-                    .padding(8)
-                    .style(container::rounded_box),
-                tooltip::Position::Top,
+                help.allow_unsafe_name,
+            ),
+            with_help(
+                checkbox(
+                    "ファイル名のパスを取り除いて保存する",
+                    self.strip_path
+                )
+                .on_toggle(DecodeMessage::StripPathToggled),
+                help.strip_path,
+            ),
+            with_help(
+                checkbox(
+                    "保存できない名前は <hash値>_contents.txt にする",
+                    self.fallback_name
+                )
+                .on_toggle(DecodeMessage::FallbackNameToggled),
+                help.fallback_name,
             ),
             horizontal_rule(1),
             decode_btn,
@@ -344,6 +373,7 @@ impl DecodePanel {
 
         let meta = entry.meta.as_ref();
         let fname = meta.map_or("(unknown)", |m| m.filename.as_str());
+        let fname = service::display_name(fname);
         let compress_str = match meta.map(|m| m.compressed) {
             Some(true) => "ON",
             Some(false) => "OFF",
@@ -405,11 +435,9 @@ impl DecodePanel {
 
         let mut success_count = 0;
         let mut renamed_files = Vec::new();
+        let mut changed_files = Vec::new();
         let mut overwritten_files = Vec::new();
-        let options = RestoreOptions {
-            overwrite: self.overwrite,
-            allow_unsafe_name: self.allow_unsafe_name,
-        };
+        let options = self.restore_options();
         let mut written = std::collections::HashSet::new();
 
         for hash in self.selected_hashes.clone() {
@@ -421,15 +449,20 @@ impl DecodePanel {
                 service::restore(entry, &dir, options, &mut written)
             });
             match result {
-                Ok(Restored::File { path, saved }) => {
+                Ok(Restored::File { path, saved, changed_from }) => {
                     success_count += 1;
-                    let list = match saved {
-                        Saved::Created => continue,
-                        Saved::Renamed => &mut renamed_files,
-                        Saved::Overwritten => &mut overwritten_files,
-                    };
-                    if let Some(name) = path.file_name() {
-                        list.push(name.to_string_lossy().into_owned());
+                    let name =
+                        path.file_name().map_or_else(String::new, |n| {
+                            service::display_name(&n.to_string_lossy())
+                        });
+                    if let Some(original) = changed_from {
+                        changed_files
+                            .push(format!("「{original}」→「{name}」"));
+                    }
+                    match saved {
+                        Saved::Created => {}
+                        Saved::Renamed => renamed_files.push(name),
+                        Saved::Overwritten => overwritten_files.push(name),
                     }
                 }
                 Ok(Restored::Text(t)) => {
@@ -452,6 +485,7 @@ impl DecodePanel {
         }
 
         for (label, names) in [
+            ("名前を変えて保存", changed_files),
             ("同名のファイルがあるため別名で保存", renamed_files),
             ("上書き", overwritten_files),
         ] {
@@ -466,13 +500,23 @@ impl DecodePanel {
         }
     }
 
+    fn restore_options(&self) -> RestoreOptions {
+        RestoreOptions {
+            overwrite: self.overwrite,
+            allow_unsafe_name: self.allow_unsafe_name,
+            strip_path: self.strip_path,
+            fallback_name: self.fallback_name,
+        }
+    }
+
     /// 選択中のファイル名に応じた説明文
-    fn unsafe_name_help(&self) -> String {
-        service::unsafe_name_help(
-            self.selected_hashes
-                .iter()
-                .filter_map(|hash| self.entries.get(hash)?.meta.as_ref())
-                .map(|meta| meta.filename.as_str()),
+    fn name_help(&self) -> NameHelp {
+        service::name_help(
+            self.selected_hashes.iter().filter_map(|hash| {
+                let meta = self.entries.get(hash)?.meta.as_ref()?;
+                Some((hash.as_str(), meta.filename.as_str()))
+            }),
+            self.restore_options(),
         )
     }
 
@@ -544,3 +588,18 @@ fn output_radio<'a>(
 #[cfg(test)]
 #[path = "decode_panel_tests.rs"]
 mod tests;
+
+/// チェックボックスに説明の tool-tip を付ける
+fn with_help<'a>(
+    content: impl Into<Element<'a, DecodeMessage>>,
+    help: String,
+) -> Element<'a, DecodeMessage> {
+    tooltip(
+        content,
+        container(text(help).size(13))
+            .padding(8)
+            .style(container::rounded_box),
+        tooltip::Position::Top,
+    )
+    .into()
+}
