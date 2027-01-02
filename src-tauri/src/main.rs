@@ -1,4 +1,8 @@
-#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+// テストのビルドでは外す (付けるとテスト結果がターミナルに表示されない)
+#![cfg_attr(
+    all(target_os = "windows", not(test)),
+    windows_subsystem = "windows"
+)]
 
 mod logic;
 
