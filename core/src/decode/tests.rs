@@ -1,4 +1,5 @@
-use crate::decode::{Meta, extract_meta, parse_lines};
+use crate::decode::{Meta, decompress_xz, extract_meta, parse_lines};
+use crate::error::Error;
 
 #[test]
 fn test_parse_fragment_line_valid() {
@@ -221,4 +222,17 @@ fn huge_qr_num_does_not_create_missing_list() {
     let entry = entries.values().next().unwrap();
     assert!(!entry.is_complete());
     assert!(entry.missing_indices().is_empty());
+}
+
+#[test]
+fn decompress_stops_at_limit() {
+    let mut encoder = xz2::write::XzEncoder::new(Vec::new(), 6);
+    std::io::Write::write_all(&mut encoder, &[0u8; 100_000]).unwrap();
+    let compressed = encoder.finish().unwrap();
+
+    assert_eq!(decompress_xz(&compressed, 100_000).unwrap().len(), 100_000);
+    assert!(matches!(
+        decompress_xz(&compressed, 99_999),
+        Err(Error::DataTooLarge)
+    ));
 }

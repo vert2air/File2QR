@@ -26,6 +26,8 @@ pub enum Error {
         "データが大きすぎます: QRコードが {required} 枚必要です (上限 {max} 枚)"
     )]
     TooLarge { required: usize, max: usize },
+    #[error("データが大きすぎます (上限 1 GB)")]
+    DataTooLarge,
     #[error("xz圧縮エラー: {0}")]
     Compress(#[source] io::Error),
     #[error("xz圧縮完了エラー: {0}")]

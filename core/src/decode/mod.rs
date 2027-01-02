@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod tests;
 
-use crate::encode::MAX_FRAGMENTS;
+use crate::encode::{MAX_DATA_BYTES, MAX_FRAGMENTS};
 use crate::error::{Error, Result};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use percent_encoding::percent_decode_str;
@@ -172,7 +172,11 @@ pub fn reconstruct(entry: &HashEntry) -> Result<Vec<u8>> {
 
     let decoded = STANDARD.decode(b64).map_err(Error::Base64)?;
 
-    if meta.compressed { decompress_xz(&decoded) } else { Ok(decoded) }
+    if meta.compressed {
+        decompress_xz(&decoded, MAX_DATA_BYTES)
+    } else {
+        Ok(decoded)
+    }
 }
 
 /// QR データ中のファイル名は外部入力なので、出力先の外に書けないようにする
@@ -183,12 +187,23 @@ pub fn safe_file_name(name: &str) -> Result<&str> {
     if bad { Err(Error::UnsafeFileName(name.to_string())) } else { Ok(name) }
 }
 
-fn decompress_xz(data: &[u8]) -> Result<Vec<u8>> {
+/// 解凍後のサイズが `limit` を超えたら中断する
+fn decompress_xz(data: &[u8], limit: usize) -> Result<Vec<u8>> {
     use std::io::Read;
     use xz2::read::XzDecoder;
+    use xz2::stream::Stream;
 
-    let mut decoder = XzDecoder::new(data);
+    // 解凍に使うメモリの上限 (このアプリが作るデータは 10 MB 程度)
+    const MEMORY_LIMIT: u64 = 256 << 20;
+
+    let stream = Stream::new_stream_decoder(MEMORY_LIMIT, 0)
+        .map_err(|e| Error::Decompress(e.into()))?;
+    let mut decoder =
+        XzDecoder::new_stream(data, stream).take(limit as u64 + 1);
     let mut out = Vec::new();
     decoder.read_to_end(&mut out).map_err(Error::Decompress)?;
+    if out.len() > limit {
+        return Err(Error::DataTooLarge);
+    }
     Ok(out)
 }

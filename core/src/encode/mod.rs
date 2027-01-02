@@ -59,6 +59,9 @@ impl std::fmt::Display for EcLevel {
 /// フラグメント番号は3桁なので、これを超えると復元できない
 pub const MAX_FRAGMENTS: usize = 999;
 
+/// 圧縮前 (解凍後) のデータの上限。メモリを使い切る入力を防ぐ
+pub const MAX_DATA_BYTES: usize = 1 << 30;
+
 /// エンコード入力
 pub struct EncodeInput {
     pub data: Vec<u8>,
@@ -75,6 +78,10 @@ pub struct EncodeResult {
 /// メインエンコード処理
 pub fn encode(input: EncodeInput) -> Result<EncodeResult> {
     // 1. 圧縮
+    // 復元できないデータは作らない (非圧縮は QR の枚数で制限される)
+    if input.compress && input.data.len() > MAX_DATA_BYTES {
+        return Err(Error::DataTooLarge);
+    }
     let data: Cow<[u8]> = if input.compress {
         Cow::Owned(compress_xz(&input.data)?)
     } else {
