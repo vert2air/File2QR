@@ -80,8 +80,20 @@ function clearResult() {
   $("texts").replaceChildren();
 }
 
+// 解析結果の hash -> ファイル名
+let names = new Map();
+let helpId = 0;
+
 function updateRunButton() {
   $("run").disabled = selected.size === 0;
+  updateNameHelp();
+}
+
+async function updateNameHelp() {
+  const id = ++helpId;
+  const chosen = [...selected].map((hash) => names.get(hash)).filter(Boolean);
+  const help = await invoke("name_help", { names: chosen });
+  if (id === helpId) $("unsafe-label").title = help;
 }
 
 let analysisId = 0;
@@ -102,6 +114,7 @@ async function refresh() {
   for (const hash of selected) {
     if (!entries.some((e) => e.hash === hash && e.complete)) selected.delete(hash);
   }
+  names = new Map(entries.map((e) => [e.hash, e.filename]));
   $("entries").replaceChildren(...entries.map((e) => {
     const check = el("input", { type: "checkbox", disabled: !e.complete, checked: selected.has(e.hash) });
     check.onchange = () => {
@@ -155,7 +168,7 @@ $("run").onclick = async () => {
   clearResult();
   const args = { files: [...files], output: outputDir() };
   try {
-    const { saved, renamed, overwritten, texts, errors } = await invoke("decode", { ...args, hashes: [...selected], overwrite: $("overwrite").checked });
+    const { saved, renamed, overwritten, texts, errors } = await invoke("decode", { ...args, hashes: [...selected], overwrite: $("overwrite").checked, allowUnsafeName: $("allow-unsafe").checked });
     const done = [];
     if (saved) done.push(`${saved}件のファイルを復元しました`);
     if (renamed.length) done.push(`同名のファイルがあるため別名で保存: ${renamed.join(", ")}`);

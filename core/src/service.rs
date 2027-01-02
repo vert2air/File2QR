@@ -1,9 +1,10 @@
 //! GUI に依存しないファイル入出力。iced 版と Tauri 版で共有する。
 
-pub use crate::decode::safe_file_name;
 use crate::decode::{self, HashEntry};
 use crate::encode::{self, EcLevel, EncodeInput};
 use crate::error::{Error, Result};
+use crate::filename::{check_file_name, name_problems};
+pub use crate::filename::{safe_file_name, unsafe_name_help};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::io::{ErrorKind, Write};
@@ -118,14 +119,22 @@ pub enum Restored {
     Text(String),
 }
 
+/// 復元のしかた。既定はどちらも無効
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RestoreOptions {
+    /// 同名のファイルを上書きする (無効なら別名にする)
+    pub overwrite: bool,
+    /// Windows で特殊な扱いになる名前も、そのまま保存する
+    pub allow_unsafe_name: bool,
+}
+
 /// 1件を復元する。ファイルは `out_dir` の直下に書き込む。
 ///
-/// `overwrite` が `false` なら、同名のファイルがあれば別名にする。
 /// `written` には今回の復元で書いたファイルを記録し、それは上書きしない。
 pub fn restore(
     entry: &HashEntry,
     out_dir: &Path,
-    overwrite: bool,
+    options: RestoreOptions,
     written: &mut HashSet<PathBuf>,
 ) -> Result<Restored> {
     let in_restore =
@@ -141,17 +150,30 @@ pub fn restore(
             .map(Restored::Text)
             .map_err(Error::Utf8);
     }
-    let name = safe_file_name(name)?;
+    let name = check_file_name(name, options.allow_unsafe_name)?;
+    // 特殊な名前は、OS に読み替えられない形のパスで書き込む
+    let out_dir = if cfg!(windows) && !name_problems(name).is_empty() {
+        verbatim(out_dir)?
+    } else {
+        out_dir.to_path_buf()
+    };
     let path = out_dir.join(name);
-    let (path, saved) = if overwrite && replaceable(&path, written) {
-        replace(out_dir, &path, &data)?;
+    let (path, saved) = if options.overwrite && replaceable(&path, written) {
+        replace(&out_dir, &path, &data)?;
         (path, Saved::Overwritten)
     } else {
-        write_new(out_dir, name, &data)?
+        write_new(&out_dir, name, &data)?
     };
     // 大文字小文字の違いなどを吸収するため、正規化したパスで覚える
     written.extend(std::fs::canonicalize(&path));
     Ok(Restored::File { path, saved })
+}
+
+/// Windows では `\\?\` で始まるパスになり、名前がそのまま使われる
+fn verbatim(dir: &Path) -> Result<PathBuf> {
+    let dir = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
+    std::fs::canonicalize(dir)
+        .map_err(|source| Error::WriteFile { path: dir.to_path_buf(), source })
 }
 
 /// 上書きしてよい既存のファイルがあるか
@@ -233,10 +255,10 @@ mod tests {
     fn restore_once(
         fragments: &[String],
         out_dir: &Path,
-        overwrite: bool,
+        options: RestoreOptions,
     ) -> Restored {
         let entry = entry_of(fragments);
-        restore(&entry, out_dir, overwrite, &mut HashSet::new()).unwrap()
+        restore(&entry, out_dir, options, &mut HashSet::new()).unwrap()
     }
 
     #[test]
@@ -250,7 +272,7 @@ mod tests {
             make_fragments(src.to_str(), None, false, EcLevel::L).unwrap();
         let out_dir = dir.join("out");
         std::fs::create_dir_all(&out_dir).unwrap();
-        restore_once(&frags, &out_dir, false);
+        restore_once(&frags, &out_dir, RestoreOptions::default());
         assert_eq!(std::fs::read(out_dir.join("data.bin")).unwrap(), data);
     }
 
@@ -264,7 +286,7 @@ mod tests {
         std::fs::write(&src, b"old").unwrap();
 
         for expected in ["data (1).bin", "data (2).bin"] {
-            match restore_once(&frags, &dir, false) {
+            match restore_once(&frags, &dir, RestoreOptions::default()) {
                 Restored::File { path, saved } => {
                     assert_eq!(saved, Saved::Renamed);
                     assert_eq!(path, dir.join(expected));
@@ -293,7 +315,9 @@ mod tests {
             ("data.bin", Saved::Overwritten),
             ("data (1).bin", Saved::Renamed),
         ] {
-            match restore(&entry, &dir, true, &mut written).unwrap() {
+            let options =
+                RestoreOptions { overwrite: true, ..Default::default() };
+            match restore(&entry, &dir, options, &mut written).unwrap() {
                 Restored::File { path, saved } => {
                     assert_eq!(saved, expected);
                     assert_eq!(path, dir.join(file));
@@ -307,11 +331,50 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// Windows で、指定どおりの名前のファイルができることを確認する
+    #[cfg(windows)]
+    #[test]
+    fn restore_keeps_unsafe_name_when_allowed() {
+        let dir = temp_dir("unsafe-name");
+        for name in ["NUL", "trail.txt."] {
+            let input = EncodeInput {
+                data: b"abc".to_vec(),
+                filename: name.to_string(),
+                compress: false,
+                ec_level: EcLevel::L,
+            };
+            let frags = encode::encode(input).unwrap().fragments;
+            let entry = entry_of(&frags);
+
+            let refused = restore(
+                &entry,
+                &dir,
+                RestoreOptions::default(),
+                &mut HashSet::new(),
+            );
+            assert!(matches!(refused, Err(Error::UnsafeFileName { .. })));
+
+            let options = RestoreOptions {
+                allow_unsafe_name: true,
+                ..Default::default()
+            };
+            match restore_once(&frags, &dir, options) {
+                Restored::File { path, .. } => {
+                    assert_eq!(path.file_name().unwrap(), name);
+                    assert_eq!(std::fs::read(path).unwrap(), b"abc");
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        let verbatim = std::fs::canonicalize(&dir).unwrap();
+        std::fs::remove_dir_all(verbatim).unwrap();
+    }
+
     #[test]
     fn text_roundtrip() {
         let frags = make_fragments(None, Some("こんにちは"), true, EcLevel::H)
             .unwrap();
-        match restore_once(&frags, Path::new(""), false) {
+        match restore_once(&frags, Path::new(""), RestoreOptions::default()) {
             Restored::Text(t) => assert_eq!(t, "こんにちは"),
             other => panic!("{other:?}"),
         }

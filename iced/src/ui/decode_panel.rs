@@ -1,8 +1,8 @@
 use crate::decode::HashEntry;
-use crate::service::{self, Restored, Saved};
+use crate::service::{self, RestoreOptions, Restored, Saved};
 use iced::widget::{
     button, checkbox, column, container, horizontal_rule, row, scrollable,
-    text, text_editor, text_input,
+    text, text_editor, text_input, tooltip,
 };
 use iced::{Element, Length};
 use std::collections::HashMap;
@@ -23,6 +23,7 @@ pub enum DecodeMessage {
     CustomDirChanged(String),
     CustomDirPickRequested,
     OverwriteToggled(bool),
+    AllowUnsafeNameToggled(bool),
     DecodePressed,
     OpenFolderPressed,
     TextEditorAction(text_editor::Action),
@@ -37,6 +38,8 @@ pub struct DecodePanel {
     pub custom_dir: String,
     /// 同名のファイルを上書きするか (保存せず、起動時は常にオフ)
     pub overwrite: bool,
+    /// 特殊な名前もそのまま保存するか (起動時は常にオフ)
+    pub allow_unsafe_name: bool,
     pub decoded_text: Option<String>,
     pub status_msg: Option<String>,
     pub error_msg: Option<String>,
@@ -54,6 +57,7 @@ impl Default for DecodePanel {
             output_dir: OutputDir::SameAsInput,
             custom_dir: String::new(),
             overwrite: false,
+            allow_unsafe_name: false,
             decoded_text: None,
             status_msg: None,
             error_msg: None,
@@ -101,6 +105,9 @@ impl DecodePanel {
             DecodeMessage::CustomDirPickRequested => {}
             DecodeMessage::OverwriteToggled(on) => {
                 self.overwrite = on;
+            }
+            DecodeMessage::AllowUnsafeNameToggled(on) => {
+                self.allow_unsafe_name = on;
             }
             DecodeMessage::DecodePressed => {
                 self.decode_selected();
@@ -293,6 +300,17 @@ impl DecodePanel {
             custom_dir_row,
             checkbox("同名のファイルは上書きする", self.overwrite)
                 .on_toggle(DecodeMessage::OverwriteToggled),
+            tooltip(
+                checkbox(
+                    "安全でない名前のまま保存する",
+                    self.allow_unsafe_name
+                )
+                .on_toggle(DecodeMessage::AllowUnsafeNameToggled),
+                container(text(self.unsafe_name_help()).size(13))
+                    .padding(8)
+                    .style(container::rounded_box),
+                tooltip::Position::Top,
+            ),
             horizontal_rule(1),
             decode_btn,
             status_view,
@@ -388,7 +406,10 @@ impl DecodePanel {
         let mut success_count = 0;
         let mut renamed_files = Vec::new();
         let mut overwritten_files = Vec::new();
-        let overwrite = self.overwrite;
+        let options = RestoreOptions {
+            overwrite: self.overwrite,
+            allow_unsafe_name: self.allow_unsafe_name,
+        };
         let mut written = std::collections::HashSet::new();
 
         for hash in self.selected_hashes.clone() {
@@ -397,7 +418,7 @@ impl DecodePanel {
             };
 
             let result = self.resolve_output_dir().and_then(|dir| {
-                service::restore(entry, &dir, overwrite, &mut written)
+                service::restore(entry, &dir, options, &mut written)
             });
             match result {
                 Ok(Restored::File { path, saved }) => {
@@ -443,6 +464,16 @@ impl DecodePanel {
                 None => note,
             });
         }
+    }
+
+    /// 選択中のファイル名に応じた説明文
+    fn unsafe_name_help(&self) -> String {
+        service::unsafe_name_help(
+            self.selected_hashes
+                .iter()
+                .filter_map(|hash| self.entries.get(hash)?.meta.as_ref())
+                .map(|meta| meta.filename.as_str()),
+        )
     }
 
     fn resolve_output_dir(&self) -> file2qr_core::Result<PathBuf> {

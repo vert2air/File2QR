@@ -52,8 +52,8 @@ pub enum Error {
     Decompress(#[source] io::Error),
     #[error("UTF-8変換エラー: {0}")]
     Utf8(#[source] std::string::FromUtf8Error),
-    #[error("安全でないファイル名です: {0}")]
-    UnsafeFileName(String),
+    #[error("安全でないファイル名です: {name} ({reason})")]
+    UnsafeFileName { name: String, reason: String },
 }
 
 fn in_parens(path: &Option<String>) -> String {

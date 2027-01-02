@@ -2,7 +2,7 @@
 
 use crate::error::AppError;
 use file2qr_core::encode::EcLevel;
-use file2qr_core::service::{self, Restored, Saved};
+use file2qr_core::service::{self, RestoreOptions, Restored, Saved};
 use serde::Serialize;
 use std::collections::HashSet;
 use std::path::Path;
@@ -62,7 +62,7 @@ pub fn decode_selected(
     files: &[String],
     hashes: &[String],
     out_dir: &Path,
-    overwrite: bool,
+    options: RestoreOptions,
 ) -> DecodeOutcome {
     let (map, errors) = service::load_entries(files);
     let mut out = DecodeOutcome {
@@ -75,7 +75,7 @@ pub fn decode_selected(
             .get(hash)
             .ok_or_else(|| AppError::NoData(hash.clone()))
             .and_then(|entry| {
-                Ok(service::restore(entry, out_dir, overwrite, &mut written)?)
+                Ok(service::restore(entry, out_dir, options, &mut written)?)
             });
         match result {
             Ok(Restored::File { path, saved }) => {
@@ -182,7 +182,8 @@ mod tests {
         let files = write_input(&dir, &text_fragments("こんにちは"));
         let hash = analyze(&files).entries[0].hash.clone();
 
-        let outcome = decode_selected(&files, &[hash], &dir, false);
+        let outcome =
+            decode_selected(&files, &[hash], &dir, RestoreOptions::default());
 
         assert!(outcome.errors.is_empty());
         assert_eq!(outcome.saved, 0);
@@ -208,7 +209,12 @@ mod tests {
         let out_dir = dir.join("out");
         std::fs::create_dir_all(&out_dir).unwrap();
 
-        let outcome = decode_selected(&files, &[hash], &out_dir, false);
+        let outcome = decode_selected(
+            &files,
+            &[hash],
+            &out_dir,
+            RestoreOptions::default(),
+        );
 
         assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
         assert_eq!(outcome.saved, 1);
@@ -221,8 +227,12 @@ mod tests {
         let dir = temp_dir("unknown");
         let files = write_input(&dir, &text_fragments("hello"));
 
-        let outcome =
-            decode_selected(&files, &["00000000".to_string()], &dir, false);
+        let outcome = decode_selected(
+            &files,
+            &["00000000".to_string()],
+            &dir,
+            RestoreOptions::default(),
+        );
 
         assert_eq!(outcome.saved, 0);
         assert_eq!(outcome.errors.len(), 1);

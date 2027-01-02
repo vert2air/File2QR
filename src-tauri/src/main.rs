@@ -9,7 +9,7 @@ mod logic;
 
 use error::AppError;
 use file2qr_core::encode::{EcLevel, fragment::generate_qr_image};
-use file2qr_core::service::{self, OutputDir};
+use file2qr_core::service::{self, OutputDir, RestoreOptions};
 use logic::{Analysis, DecodeOutcome};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -189,10 +189,18 @@ async fn decode(
     hashes: Vec<String>,
     output: OutputDir,
     overwrite: bool,
+    allow_unsafe_name: bool,
 ) -> Result<DecodeOutcome, AppError> {
+    let options = RestoreOptions { overwrite, allow_unsafe_name };
     let dir = output_path(&app, &output, &files)?;
-    blocking(move || logic::decode_selected(&files, &hashes, &dir, overwrite))
+    blocking(move || logic::decode_selected(&files, &hashes, &dir, options))
         .await
+}
+
+/// 「安全でない名前のまま保存する」の説明文
+#[tauri::command]
+fn name_help(names: Vec<String>) -> String {
+    service::unsafe_name_help(names.iter().map(String::as_str))
 }
 
 #[tauri::command]
@@ -229,6 +237,7 @@ fn main() {
             pick_folder,
             analyze,
             decode,
+            name_help,
             open_folder
         ])
         // メイン画面を閉じたら QR 画面も含めて終了する

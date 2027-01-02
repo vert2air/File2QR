@@ -3,6 +3,7 @@ mod tests;
 
 use crate::encode::{MAX_DATA_BYTES, MAX_FRAGMENTS};
 use crate::error::{Error, Result};
+pub use crate::filename::safe_file_name;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use percent_encoding::percent_decode_str;
 use sha2::{Digest, Sha256};
@@ -177,14 +178,6 @@ pub fn reconstruct(entry: &HashEntry) -> Result<Vec<u8>> {
     } else {
         Ok(decoded)
     }
-}
-
-/// QR データ中のファイル名は外部入力なので、出力先の外に書けないようにする
-pub fn safe_file_name(name: &str) -> Result<&str> {
-    let bad = matches!(name, "" | "." | "..")
-        || name.contains(['/', '\\', '\0'])
-        || (cfg!(windows) && name.contains(':'));
-    if bad { Err(Error::UnsafeFileName(name.to_string())) } else { Ok(name) }
 }
 
 /// 解凍後のサイズが `limit` を超えたら中断する
